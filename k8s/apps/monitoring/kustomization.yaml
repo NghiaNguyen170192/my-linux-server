@@ -1,5 +1,7 @@
 # Migrated from selfhost/management/docker-compose.yml: Prometheus, node
-# exporter, Grafana, Uptime Kuma. Portainer and the Docker socket proxy are not
+# exporter, Grafana, Uptime Kuma. Added on k3s: kube-state-metrics (pod
+# metrics), Loki (logs, 14 days) and Alloy (ships every pod's logs to Loki).
+# Grafana opens on the "Selfhost overview" dashboard (dashboards/). Portainer and the Docker socket proxy are not
 # carried over: they manage Docker, not Kubernetes. Use `kubectl`, k9s or
 # Headlamp from your PC over the SSH tunnel instead (README "kubectl access").
 apiVersion: kustomize.config.k8s.io/v1beta1
@@ -12,6 +14,9 @@ resources:
   - node-exporter.yaml
   - grafana.yaml
   - uptime-kuma.yaml
+  - kube-state-metrics.yaml
+  - loki.yaml
+  - alloy.yaml
   - ingress.yaml
 components:
   - ../../components/app-namespace
@@ -22,3 +27,17 @@ configMapGenerator:
   - name: grafana-datasources
     files:
       - grafana-datasources.yaml
+  - name: grafana-dashboard-provider
+    files:
+      - grafana-dashboards.yaml
+  # Dashboards as code. Edit in Grafana, then Share > Export > JSON and save
+  # the file here, or changes made in the UI are lost on the next restart.
+  - name: grafana-dashboards
+    files:
+      - dashboards/selfhost-overview.json
+  - name: loki-config
+    files:
+      - loki-config.yaml
+  - name: alloy-config
+    files:
+      - config.alloy

@@ -14,3 +14,6 @@ scrape_configs:
       - names: ["cloudflared-metrics.cloudflared.svc.cluster.local"]
         type: A
         port: 2000
+  - job_name: kube-state-metrics
+    static_configs:
+      - targets: ["kube-state-metrics.monitoring.svc.cluster.local:8080"]

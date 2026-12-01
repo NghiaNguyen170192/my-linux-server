@@ -23,6 +23,10 @@ spec:
         app: node-exporter
     spec:
       hostPID: true
+      # Host network so network metrics are the VPS interfaces, not the pod's.
+      # Port 9100 stays closed from outside (UFW allows only SSH).
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
       containers:
         - name: node-exporter
           image: prom/node-exporter:v1.8.2
