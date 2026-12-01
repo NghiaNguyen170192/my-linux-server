@@ -41,6 +41,10 @@ for dir in "${dirs[@]}"; do
     continue
   fi
   sed -i -e 's/\${DOMAIN}/example.com/g' -e 's#\${TZ}#Etc/UTC#g' "${OUT}/${name}.yaml"
+  # Drop the top-level `sops:` metadata of encrypted Secrets, as Flux does after
+  # decrypting; the strict Secret schema rejects it otherwise.
+  awk '/^sops:/ {skip=1; next} skip && /^[^[:space:]]/ {skip=0} !skip' "${OUT}/${name}.yaml" > "${OUT}/${name}.tmp" \
+    && mv "${OUT}/${name}.tmp" "${OUT}/${name}.yaml"
   if grep -n '\${' "${OUT}/${name}.yaml" | grep -v '\$\${' >/dev/null; then
     echo "FAIL ${rel}: unknown \${VAR} left after substitution (only DOMAIN and TZ exist):"
     grep -n '\${' "${OUT}/${name}.yaml" | head -5
