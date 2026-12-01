@@ -18,4 +18,4 @@ labels:
 images:
   - name: hello-func
     newName: ghcr.io/nghianguyen170192/hello-func
-    newTag: latest
+    newTag: sha-a6914fba1b16
