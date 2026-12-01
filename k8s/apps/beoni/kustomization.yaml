@@ -15,8 +15,8 @@ components:
   - ../../components/app-namespace
 images:
   - name: beoni-oms-backend
-    newName: docker.io/DOCKERHUB_USERNAME/beoni-oms-backend   # set your Docker Hub user
+    newName: docker.io/s3343711/beoni-oms-backend
     newTag: latest
   - name: beoni-oms-frontend
-    newName: docker.io/DOCKERHUB_USERNAME/beoni-oms-frontend
+    newName: docker.io/s3343711/beoni-oms-frontend
     newTag: latest
