@@ -78,7 +78,7 @@ spec:
               containerPort: 8888
           readinessProbe:
             httpGet:
-              path: /api/status
+              path: /api   # unauthenticated; /api/status needs the token
               port: http
               httpHeaders:
                 - name: Accept
