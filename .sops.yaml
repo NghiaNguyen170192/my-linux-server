@@ -2,6 +2,6 @@
 # (age-keygen prints it as "Public key: age1..."). The private key goes into
 # the SOPS_AGE_KEY GitHub secret and your password manager, never into git.
 creation_rules:
-  - path_regex: k8s/.*\.enc\.yaml$
+  - path_regex: k8s[\\/].*\.enc\.yaml$   # / or \ (sops on Windows passes \)
     encrypted_regex: ^(data|stringData)$
     age: age1glxc49csjafpht858x9g5js45nk6v257kerzlvav0znkj0djjy5q2s5vgu

@@ -21,3 +21,7 @@ resources:
   - homarr.yaml
   # - airflow.yaml
   # - komga.yaml
+  # Added after the migration.
+  - storage.yaml
+  - backup.yaml
+  - privatebin.yaml

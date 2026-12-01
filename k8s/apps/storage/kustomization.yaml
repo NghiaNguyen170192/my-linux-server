@@ -1,0 +1,13 @@
+# RustFS: S3-compatible object storage (replaces MinIO, which no longer ships
+# images). Console at rustfs.${DOMAIN}, S3 API at s3.${DOMAIN} and, inside the
+# cluster, http://rustfs.storage.svc.cluster.local:9000.
+# Namespaces labelled selfhost/s3-access: "true" may reach the S3 API.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: storage
+resources:
+  - namespace.yaml
+  - secret.enc.yaml
+  - rustfs.yaml
+components:
+  - ../../components/app-namespace

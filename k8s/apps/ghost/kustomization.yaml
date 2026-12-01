@@ -8,5 +8,6 @@ resources:
   - mysql.yaml
   - ghost.yaml
   - ingress.yaml
+  - rbac-backup.yaml
 components:
   - ../../components/app-namespace

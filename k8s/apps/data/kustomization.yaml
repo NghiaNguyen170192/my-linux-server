@@ -18,5 +18,6 @@ resources:
   - pgadmin.yaml
   - redisinsight.yaml
   - ingress.yaml
+  - rbac-backup.yaml
 components:
   - ../../components/app-namespace

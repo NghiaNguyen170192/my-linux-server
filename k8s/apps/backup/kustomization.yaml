@@ -1,0 +1,19 @@
+# Nightly backup of databases and app volumes into RustFS (k8s/apps/storage).
+# The job reads volumes from the node's local-path directory and dumps the
+# databases with kubectl exec (RoleBindings in k8s/apps/data and k8s/apps/ghost).
+# Same server as the data: this protects against mistakes and bad upgrades,
+# not against losing the VPS. Mirror the bucket off-site for that.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: backup
+resources:
+  - namespace.yaml
+  - secret.enc.yaml
+  - rbac.yaml
+  - cronjob.yaml
+configMapGenerator:
+  - name: backup-script
+    files:
+      - backup.sh
+components:
+  - ../../components/app-namespace

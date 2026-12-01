@@ -1,0 +1,12 @@
+# PrivateBin: zero-knowledge pastebin at bin.${DOMAIN}. Pastes are encrypted in
+# the browser; the server only stores ciphertext in the privatebin-data volume.
+# Defaults: no file uploads, expiry selectable (1 week preselected). To change,
+# mount a conf.php at /srv/cfg/conf.php (see the PrivateBin wiki).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: privatebin
+resources:
+  - namespace.yaml
+  - privatebin.yaml
+components:
+  - ../../components/app-namespace

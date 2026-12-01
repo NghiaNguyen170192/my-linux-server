@@ -225,6 +225,16 @@ Still to do when you are happy with k3s:
 3. Delete the leftover CNAMEs `airflow`, `api`, `dashboard` and `minio` in Cloudflare (they point at the apex; the wildcard covers anything new).
 4. Optional: move the Access apps you made by hand into `access_protected_hosts`. Delete the old ones in the dashboard first, or `tofu import` them.
 
+### Object storage, backups and PrivateBin
+
+- **RustFS** (`k8s/apps/storage`): S3-compatible storage. Console at `https://rustfs.<domain>`, S3 API at `https://s3.<domain>` (in-cluster `http://rustfs.storage.svc.cluster.local:9000`). Root keys are in `k8s/apps/storage/secret.enc.yaml`. Read them with `kubectl -n storage get secret rustfs -o jsonpath='{.data.RUSTFS_ACCESS_KEY}'` (base64; same for `RUSTFS_SECRET_KEY`). A namespace labelled `selfhost/s3-access: "true"` may use the S3 API.
+- **Backups** (`k8s/apps/backup`): a CronJob at 03:00 (cluster `TZ`) writes to bucket `backups`: `daily/<date>/postgres.sql.gz` (pg_dumpall), `ghost-mysql.sql.gz`, and `volumes/<ns>_<pvc>.tar.gz` for every other volume (Prometheus and RustFS itself are skipped). Sundays also go to `weekly/`. Keeps 7 daily and 4 weekly. They live on the same server, so mirror the bucket elsewhere (e.g. `rclone sync`) if you need protection from losing the VPS.
+  - Run one now: `kubectl -n backup create job --from=cronjob/backup backup-manual`, then `kubectl -n backup logs -f job/backup-manual`.
+  - Restore Postgres: download `postgres.sql.gz` from the console, then `gunzip -c postgres.sql.gz | kubectl -n data exec -i postgres-0 -c postgres -- psql -U <user> -d postgres`.
+  - Restore Ghost's MySQL: `gunzip -c ghost-mysql.sql.gz | kubectl -n ghost exec -i ghost-db-0 -- sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD"'`.
+  - Restore a volume: `flux suspend kustomization <app>`, scale it to 0, unpack the tarball into its directory under `/var/lib/rancher/k3s/storage/`, then `flux resume kustomization <app>`.
+- **PrivateBin** (`k8s/apps/privatebin`): encrypted pastebin at `https://bin.<domain>`. Pastes are encrypted in the browser and the server only stores ciphertext.
+
 ### kubectl access
 
 The API server is not exposed. From your PC, tunnel it over SSH:

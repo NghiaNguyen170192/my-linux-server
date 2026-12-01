@@ -1,0 +1,50 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: backup
+spec:
+  schedule: "0 3 * * *"
+  timeZone: "${TZ}"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 7200
+      template:
+        spec:
+          serviceAccountName: backup
+          restartPolicy: Never
+          containers:
+            - name: backup
+              # kubectl + aws cli + bash; keep the minor in step with k3s.
+              image: alpine/k8s:1.37.2
+              command: ["bash", "/scripts/backup.sh"]
+              env:
+                - { name: TZ, value: "${TZ}" }
+                - { name: S3_ENDPOINT, value: "http://rustfs.storage.svc.cluster.local:9000" }
+                - { name: BUCKET, value: backups }
+                - { name: KEEP_DAILY, value: "7" }
+                - { name: KEEP_WEEKLY, value: "4" }
+              envFrom:
+                - secretRef: { name: backup-s3 }
+              volumeMounts:
+                - { name: script, mountPath: /scripts }
+                - { name: volumes, mountPath: /volumes, readOnly: true }
+                - { name: work, mountPath: /work }
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 128Mi
+                limits:
+                  memory: 1Gi
+          volumes:
+            - name: script
+              configMap: { name: backup-script }
+            - name: volumes
+              hostPath:
+                path: /var/lib/rancher/k3s/storage
+                type: Directory
+            - name: work
+              emptyDir: {}
