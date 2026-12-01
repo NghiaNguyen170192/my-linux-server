@@ -96,10 +96,23 @@ spec:
       ports:
         - { port: 9000 }
 ---
+# The console UI lives under /rustfs/console/; send the bare host there.
+# ($${1} escapes Flux substitution; Traefik sees ${1}.)
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: console-root
+spec:
+  redirectRegex:
+    regex: "^https?://([^/]+)/?$"
+    replacement: "https://$${1}/rustfs/console/"
+---
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  name: rustfs
+  name: rustfs-console
+  annotations:
+    traefik.ingress.kubernetes.io/router.middlewares: storage-console-root@kubernetescrd
 spec:
   ingressClassName: traefik
   rules:
@@ -107,6 +120,14 @@ spec:
       http:
         paths:
           - { path: /, pathType: Prefix, backend: { service: { name: rustfs, port: { name: console } } } }
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: rustfs
+spec:
+  ingressClassName: traefik
+  rules:
     # Cloudflare's free plan caps a single request body at 100 MB; use
     # multipart uploads (mc, rclone and aws cli do) for bigger files.
     - host: s3.${DOMAIN}
