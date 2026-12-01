@@ -5,6 +5,8 @@
 # its app moves from Compose to k8s (delete the old A record for it first).
 k8s_hosts = [
   "hello",
+  "beoni",
+  "beoni-api",
 ]
 
 # Flip to true once every Compose service has moved: apex and * then point at
