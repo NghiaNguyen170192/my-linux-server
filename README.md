@@ -98,7 +98,7 @@ New-Item -ItemType Directory -Force "$env:APPDATA\sops\age" | Out-Null; age-keyg
 **3. Cloudflare and GitHub secrets for OpenTofu.**
 
 1. **R2 → Create bucket** `selfhost-tofu-state`. If you use a different name, set the repository variable `TOFU_STATE_BUCKET`. Then **R2 → Manage API tokens → Create**, with Object Read & Write on that bucket only. Save the key pair as `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`.
-2. **My Profile → API Tokens → Create Custom Token** with *Account · Cloudflare Tunnel · Edit*, *Zone · DNS · Edit* (your zone), and, if you will manage Access here, *Account · Access: Apps and Policies · Edit*. Save it as `CLOUDFLARE_INFRA_API_TOKEN`. The existing `CLOUDFLARE_API_TOKEN` stays as it is for certbot.
+2. **My Profile → API Tokens → Create Custom Token** with *Account · Cloudflare Tunnel · Edit*, *Zone · DNS · Edit* (your zone), and, if you will manage Access here, *Account · Access: Apps and Policies · Edit*. Save it as `CLOUDFLARE_INFRA_API_TOKEN`. Or skip the new token and edit the existing `CLOUDFLARE_API_TOKEN` instead: add those permissions plus an *Account Resources* entry for your account. The workflow uses `CLOUDFLARE_API_TOKEN` whenever `CLOUDFLARE_INFRA_API_TOKEN` is not set.
 3. Save `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_ZONE_ID`, both from the domain's overview page.
 4. Save `TOFU_STATE_PASSPHRASE`, a random string of 32+ characters (`openssl rand -hex 32`), and keep a copy in your password manager.
 5. Optional: save `ACCESS_EMAILS` as a JSON list, `["you@example.com"]`.
