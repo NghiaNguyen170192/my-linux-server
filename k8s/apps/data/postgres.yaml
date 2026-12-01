@@ -24,6 +24,15 @@ spec:
       labels:
         app: postgres
     spec:
+      # Run as the image's postgres user (uid 70) so the entrypoint skips gosu.
+      # gosu spins at 100% CPU before exec on this host (Ubuntu 26.04, k3s
+      # containerd), and running unprivileged is better anyway. Data copied
+      # from the Docker volume is already owned by uid 70.
+      securityContext:
+        runAsUser: 70
+        runAsGroup: 70
+        fsGroup: 70
+        runAsNonRoot: true
       containers:
         - name: postgres
           image: postgres:16-alpine

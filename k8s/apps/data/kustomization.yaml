@@ -12,7 +12,9 @@ resources:
   - networkpolicy-db.yaml
   - postgres.yaml
   - redis.yaml
-  - minio.yaml
+  # minio.yaml: MinIO no longer publishes container images (docker.io/minio/minio
+  # is gone). It never ran on this server. Pick an S3 server and re-add later.
+  # - minio.yaml
   - pgadmin.yaml
   - redisinsight.yaml
   - ingress.yaml

@@ -5,14 +5,6 @@ metadata:
 spec:
   ingressClassName: traefik
   rules:
-    - host: minio.${DOMAIN}
-      http:
-        paths:
-          - { path: /, pathType: Prefix, backend: { service: { name: minio, port: { name: console } } } }
-    - host: s3.${DOMAIN}
-      http:
-        paths:
-          - { path: /, pathType: Prefix, backend: { service: { name: minio, port: { name: api } } } }
     - host: pgadmin.${DOMAIN}
       http:
         paths:
