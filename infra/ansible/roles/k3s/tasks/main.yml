@@ -64,6 +64,15 @@
   register: node_ready
   until: node_ready.rc == 0
 
+- name: kubeconfig directory for the deploy user
+  ansible.builtin.file:
+    path: "/home/{{ ansible_user }}/.kube"
+    state: directory
+    owner: "{{ ansible_user }}"
+    group: "{{ ansible_user }}"
+    mode: "0700"
+  when: ansible_user != 'root'
+
 - name: kubeconfig for the deploy user (use it over `ssh -L 6443:127.0.0.1:6443`)
   ansible.builtin.copy:
     src: /etc/rancher/k3s/k3s.yaml
@@ -72,13 +81,4 @@
     owner: "{{ ansible_user }}"
     group: "{{ ansible_user }}"
     mode: "0600"
-  when: ansible_user != 'root'
-
-- name: kubeconfig directory permissions
-  ansible.builtin.file:
-    path: "/home/{{ ansible_user }}/.kube"
-    state: directory
-    owner: "{{ ansible_user }}"
-    group: "{{ ansible_user }}"
-    mode: "0700"
   when: ansible_user != 'root'
