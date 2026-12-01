@@ -22,9 +22,9 @@ on:
         type: boolean
         default: false
       legacy_web_open:
-        description: Keep ports 80/443 open for the old Docker nginx (untick after cutover)
+        description: Open ports 80/443 for the old Docker nginx (only for a rollback)
         type: boolean
-        default: true
+        default: false
 
 concurrency:
   group: infra

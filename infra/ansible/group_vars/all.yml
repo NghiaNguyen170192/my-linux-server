@@ -11,9 +11,9 @@ ssh_port: "{{ ansible_port | default(22) }}"
 k3s_pod_cidr: 10.42.0.0/16
 k3s_service_cidr: 10.43.0.0/16
 
-# true while the Docker nginx still serves part of the site. Set to false after
-# the Cloudflare cutover: the tunnel is outbound-only, so 80/443 can close.
-legacy_web_open: true
+# true while the Docker nginx still serves part of the site. The Cloudflare
+# cutover is done (2026-12-01): the tunnel is outbound-only, so 80/443 stay closed.
+legacy_web_open: false
 
 # Repo files reused from the Compose setup.
 selfhost_security_dir: "{{ playbook_dir }}/../../selfhost/security"

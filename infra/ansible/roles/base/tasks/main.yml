@@ -5,6 +5,15 @@
     that: ansible_facts['distribution'] in ['Ubuntu', 'Debian']
     fail_msg: "Supported: Ubuntu 24.04 and Debian 12. Found {{ ansible_facts['distribution'] }}."
 
+- name: Restart services after upgrades without asking
+  # needrestart's interactive prompt hangs apt under Ansible and unattended runs.
+  ansible.builtin.copy:
+    dest: /etc/needrestart/conf.d/99-noninteractive.conf
+    mode: "0644"
+    content: |
+      $nrconf{restart} = 'a';
+      $nrconf{kernelhints} = 0;
+
 - name: Install packages
   ansible.builtin.apt:
     name: [ca-certificates, curl, jq, ufw, fail2ban, unattended-upgrades]

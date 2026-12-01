@@ -182,16 +182,17 @@ Move one stack at a time, so the 4 GB VPS never runs both copies of a service.
 
 1. Have the app's `secret.enc.yaml` in `main`, from the import workflow or written by hand.
 2. Stop the Compose stack on the server. Example: `docker compose --env-file .env -f n8n/docker-compose.yml down`. Volumes are kept.
-3. Uncomment the app in `k8s/clusters/prod/apps/kustomization.yaml`. Also add its hosts to `k8s_hosts` and delete their old `A` records in Cloudflare. A CNAME cannot coexist with an A record of the same name. Merge.
+3. Uncomment the app in `k8s/clusters/prod/apps/kustomization.yaml`. Also add its hosts to `k8s_hosts` and merge. A CNAME cannot coexist with another record of the same name, so the Infra workflow deletes the old `A`/`CNAME` records for exactly those names just before it creates the tunnel CNAMEs (`scripts/cf-free-hostnames.py`; on a PR it only lists them).
 4. Once its PVCs exist, pause Flux and stop the pods: `flux suspend kustomization n8n`, then `kubectl -n n8n scale deploy,sts --all --replicas=0`.
 5. Copy the data on the server: `sudo bash scripts/migrate-volume.sh n8n_n8n-data n8n n8n-data`. The mapping is below.
 6. `flux resume kustomization n8n`, then check the site.
+
+The copy keeps the Docker volume's owner. A local-path volume ignores `fsGroup`, so if the app logs `Permission denied`, chown the volume directory to the user the container runs as (Jupyter: `1000:100`).
 
 | Compose volume / path | Namespace / PVC |
 | --- | --- |
 | `data_postgres-db-volume` | `data` / `data-postgres-0` |
 | `data_redis-data` | `data` / `data-redis-0` |
-| `/var/lib/selfhost/minio/data` | `data` / `minio-data` |
 | `data_pgadmin-data` | `data` / `pgadmin-data` |
 | `management_redisinsight-data` | `data` / `redisinsight-data` |
 | `ghost_ghost-db` | `ghost` / `data-ghost-db-0` |
@@ -213,13 +214,16 @@ Changes from Compose:
 
 ### Cutover
 
-When every stack runs on k3s:
+Done on 2026-12-01. `cutover = true`: the apex and `*` point at the tunnel, every Compose container is stopped, UFW no longer allows 80/443 (`legacy_web_open: false`), and `deploy.yml` runs only by hand. Running on k3s: ghost, n8n, notebooks, monitoring (Grafana, Prometheus, Uptime Kuma), homarr, data (Postgres, Redis, pgAdmin, RedisInsight), beoni, hello-func. Keycloak, Airflow and Komga were not running under Compose and stay disabled until you want them.
 
-1. In Cloudflare, delete the `@` and `*` A records. Set `cutover = true` in `selfhost.auto.tfvars` and empty `k8s_hosts`, then merge. The apex and every subdomain now go to the tunnel.
-2. Run **Infra** with **host** ticked and **legacy_web_open** unticked. UFW closes 80/443, and only SSH stays open.
-3. On the server, stop the remaining Compose stacks. Remove the certbot cron (`/etc/cron.d/selfhost-certbot`) and Docker once you no longer need the old volumes.
-4. Delete `.github/workflows/deploy.yml` and `selfhost/`, except `selfhost/security` and `selfhost/data/dags`, which the new setup reuses.
-5. Optional: move the Access apps you made by hand into `access_protected_hosts`. Delete the old ones in the dashboard first, or `tofu import` them.
+Rollback for one app: `flux suspend kustomization <app>`, scale it to 0, `docker start <containers>`, then `docker start nginx` and open 80/443 again (Infra with **legacy_web_open**), and put the old A records back. The Docker volumes and the SQL dumps in the server's home directory are untouched.
+
+Still to do when you are happy with k3s:
+
+1. Remove the stopped containers, then the Docker volumes, the certbot cron (`/etc/cron.d/selfhost-certbot`) and Docker itself.
+2. Delete `.github/workflows/deploy.yml` and `selfhost/`, except `selfhost/security` and `selfhost/data/dags`, which the new setup reuses.
+3. Delete the leftover CNAMEs `airflow`, `api`, `dashboard` and `minio` in Cloudflare (they point at the apex; the wildcard covers anything new).
+4. Optional: move the Access apps you made by hand into `access_protected_hosts`. Delete the old ones in the dashboard first, or `tofu import` them.
 
 ### kubectl access
 

@@ -1,20 +1,9 @@
 name: Deploy
 
+# Legacy Compose deploy, manual only. Every service now runs on k3s (Flux,
+# build-deploy.yml, infra.yml); a push must not start the old containers again.
+# Kept for a rollback: run it by hand with "containers" ticked.
 on:
-  push:
-    branches: [main]
-    # Legacy Compose deploy. Changes that only touch the k3s/GitOps side are
-    # deployed by Flux and the workflows in build-deploy.yml / infra.yml.
-    paths-ignore:
-      - "k8s/**"
-      - "apps/**"
-      - "infra/**"
-      - "scripts/**"
-      - ".sops.yaml"
-      - ".github/workflows/ci.yml"
-      - ".github/workflows/build-deploy.yml"
-      - ".github/workflows/infra.yml"
-      - ".github/workflows/import-secrets.yml"
   workflow_dispatch:
     inputs:
       bootstrap:
