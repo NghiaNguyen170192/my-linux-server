@@ -31,8 +31,8 @@ jobs:
       - name: Install kubeconform
         run: |
           set -euo pipefail
-          curl -fsSLo /tmp/kc.tgz "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz"
-          curl -fsSLo /tmp/kc.sums "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/CHECKSUMS"
+          curl -fsSL --retry 5 --retry-all-errors -o /tmp/kc.tgz "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz"
+          curl -fsSL --retry 5 --retry-all-errors -o /tmp/kc.sums "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/CHECKSUMS"
           (cd /tmp && grep ' kubeconform-linux-amd64.tar.gz$' kc.sums | sed 's/kubeconform-linux-amd64.tar.gz/kc.tgz/' | sha256sum -c -)
           sudo tar -xzf /tmp/kc.tgz -C /usr/local/bin kubeconform
 
