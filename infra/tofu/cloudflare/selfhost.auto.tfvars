@@ -7,6 +7,8 @@ k8s_hosts = [
   "hello",
   "beoni",
   "beoni-api",
+  "pgadmin",
+  "redisinsight",
 ]
 
 # Flip to true once every Compose service has moved: apex and * then point at
