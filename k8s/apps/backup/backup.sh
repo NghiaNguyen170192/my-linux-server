@@ -44,8 +44,9 @@ if [ "$(date +%u)" = 7 ]; then
   s3 s3 cp --only-show-errors --recursive "$dest/" "s3://$BUCKET/weekly/$day/"
 fi
 
-prune() {  # prune <prefix> <keep>
-  s3 s3 ls "s3://$BUCKET/$1/" | awk '$1=="PRE"{print $2}' | sort | head -n -"$2" | while read -r p; do
+prune() {  # prune <prefix> <keep>; `aws s3 ls` exits 1 while the prefix is empty
+  list=$(s3 s3 ls "s3://$BUCKET/$1/" 2>/dev/null | awk '$1=="PRE"{print $2}' | sort) || true
+  echo "$list" | awk -v keep="$2" 'NF{a[NR]=$0} END{for(i=1;i<=NR-keep;i++) print a[i]}' | while read -r p; do
     echo "prune $1/$p"; s3 s3 rm --only-show-errors --recursive "s3://$BUCKET/$1/$p"
   done
 }
