@@ -12,12 +12,12 @@ resources:
   # Migrated from selfhost/ (Docker Compose). Enable one at a time; see
   # README "Migrating a Compose stack".
   - data.yaml
-  # - ghost.yaml
-  # - n8n.yaml
-  # - notebooks.yaml
+  - ghost.yaml
+  - n8n.yaml
+  - notebooks.yaml
   - beoni.yaml
   # - keycloak.yaml
-  # - monitoring.yaml
-  # - homarr.yaml
+  - monitoring.yaml
+  - homarr.yaml
   # - airflow.yaml
   # - komga.yaml

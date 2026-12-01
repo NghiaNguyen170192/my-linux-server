@@ -77,6 +77,11 @@ jobs:
             -backend-config="bucket=${STATE_BUCKET}" \
             -backend-config="endpoints={s3=\"https://${TF_VAR_account_id}.r2.cloudflarestorage.com\"}"
       - run: tofu fmt -check -recursive
+      # Old A/CNAME records for hostnames moving to the tunnel would block the
+      # new CNAMEs. PRs only list them; main deletes them just before apply.
+      - name: Free hostnames moving to the tunnel
+        working-directory: .
+        run: python3 scripts/cf-free-hostnames.py "${TOFU_DIR}/selfhost.auto.tfvars" ${{ github.event_name == 'pull_request' && '--dry-run' || '' }}
       - run: tofu plan -input=false -out=tfplan
       - name: Apply
         if: github.event_name != 'pull_request'
