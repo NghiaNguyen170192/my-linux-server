@@ -1,0 +1,10 @@
+# Migrated from the "keycloak" profile in selfhost/management/docker-compose.yml.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: keycloak
+resources:
+  - namespace.yaml
+  - secret.enc.yaml
+  - keycloak.yaml
+components:
+  - ../../components/app-namespace

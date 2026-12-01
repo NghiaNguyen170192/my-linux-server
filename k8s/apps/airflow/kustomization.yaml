@@ -1,0 +1,18 @@
+# Replaces the seven Airflow containers in selfhost/data/docker-compose.yml with
+# the official Apache Airflow Helm chart, installed by Flux.
+# Changes from Compose, on purpose:
+#   - LocalExecutor instead of CeleryExecutor: no Celery worker, no Flower,
+#     and no Redis dependency. Saves ~1 GB of RAM on a small VPS.
+#   - DAGs come from this repository by git-sync (selfhost/data/dags), so a
+#     merge to main ships a DAG without any deploy step.
+# Metadata stays in the shared Postgres (database "airflow").
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: airflow
+resources:
+  - namespace.yaml
+  - secret.enc.yaml
+  - helmrelease.yaml
+  - ingress.yaml
+components:
+  - ../../components/app-namespace

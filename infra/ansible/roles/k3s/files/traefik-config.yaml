@@ -1,0 +1,18 @@
+# k3s applies files in /var/lib/rancher/k3s/server/manifests on start.
+# Customises the bundled Traefik: ClusterIP only, and trust X-Forwarded-*
+# headers from cloudflared (a pod) so apps see https and the real client IP.
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: traefik
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    service:
+      type: ClusterIP
+    additionalArguments:
+      - "--entryPoints.web.forwardedHeaders.trustedIPs=10.42.0.0/16"
+      - "--entryPoints.websecure.forwardedHeaders.trustedIPs=10.42.0.0/16"
+    logs:
+      access:
+        enabled: true

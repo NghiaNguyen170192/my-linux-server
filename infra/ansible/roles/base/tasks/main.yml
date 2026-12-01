@@ -1,0 +1,112 @@
+# Host hardening carried over from selfhost/scripts/bootstrap-vps.sh, minus
+# Docker, nginx log rotation and the certbot cron (k3s + the tunnel replace them).
+- name: Check the OS
+  ansible.builtin.assert:
+    that: ansible_facts['distribution'] in ['Ubuntu', 'Debian']
+    fail_msg: "Supported: Ubuntu 24.04 and Debian 12. Found {{ ansible_facts['distribution'] }}."
+
+- name: Install packages
+  ansible.builtin.apt:
+    name: [ca-certificates, curl, jq, ufw, fail2ban, unattended-upgrades]
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Kernel hardening (same file as the Compose setup)
+  ansible.builtin.copy:
+    src: "{{ selfhost_security_dir }}/sysctl/99-vps.conf"
+    dest: /etc/sysctl.d/99-vps.conf
+    mode: "0644"
+  notify: Reload sysctl
+
+- name: Kernel settings Kubernetes needs (sorted after 99-vps.conf, so these win)
+  ansible.builtin.copy:
+    dest: /etc/sysctl.d/99-zz-k3s.conf
+    mode: "0644"
+    content: |
+      net.ipv4.ip_forward = 1
+      net.ipv6.conf.all.forwarding = 1
+      # Loose reverse-path filtering: strict mode drops some pod traffic.
+      net.ipv4.conf.all.rp_filter = 2
+      net.ipv4.conf.default.rp_filter = 2
+      fs.inotify.max_user_instances = 1024
+      fs.inotify.max_user_watches = 524288
+  notify: Reload sysctl
+
+- name: Load br_netfilter and overlay at boot
+  ansible.builtin.copy:
+    dest: /etc/modules-load.d/k3s.conf
+    mode: "0644"
+    content: |
+      br_netfilter
+      overlay
+
+- name: Load br_netfilter and overlay now
+  community.general.modprobe:
+    name: "{{ item }}"
+    state: present
+  loop: [br_netfilter, overlay]
+
+- name: Unattended security upgrades
+  ansible.builtin.copy:
+    src: "{{ selfhost_security_dir }}/apt/20auto-upgrades"
+    dest: /etc/apt/apt.conf.d/20auto-upgrades
+    mode: "0644"
+
+- name: SSH hardening drop-in
+  ansible.builtin.copy:
+    src: "{{ selfhost_security_dir }}/ssh/99-hardening.conf"
+    dest: /etc/ssh/sshd_config.d/99-hardening.conf
+    mode: "0644"
+  notify: Reload ssh
+
+- name: Full sshd config still valid
+  ansible.builtin.command: /usr/sbin/sshd -t
+  changed_when: false
+
+- name: fail2ban jails (sshd + recidive; nginx jails stay disabled)
+  ansible.builtin.copy:
+    src: "{{ selfhost_security_dir }}/fail2ban/jail.d/selfhost.conf"
+    dest: /etc/fail2ban/jail.d/selfhost.conf
+    mode: "0644"
+  notify: Restart fail2ban
+
+- name: fail2ban running
+  ansible.builtin.service:
+    name: fail2ban
+    state: started
+    enabled: true
+
+# --- Firewall ---------------------------------------------------------------
+# k3s runs with servicelb disabled and Traefik as ClusterIP, so nothing in the
+# cluster binds a host port that could slip past UFW. The API server (6443)
+# stays closed; reach it over an SSH tunnel.
+- name: UFW allows SSH
+  community.general.ufw:
+    rule: allow
+    port: "{{ ssh_port | string }}"
+    proto: tcp
+    comment: ssh
+
+- name: UFW allows pod and service networks to reach the node
+  community.general.ufw:
+    rule: allow
+    from_ip: "{{ item }}"
+    comment: k3s
+  loop:
+    - "{{ k3s_pod_cidr }}"
+    - "{{ k3s_service_cidr }}"
+
+- name: UFW web ports while the Docker nginx still serves traffic
+  community.general.ufw:
+    rule: allow
+    port: "{{ item }}"
+    proto: tcp
+    delete: "{{ not legacy_web_open }}"
+  loop: ["80", "443"]
+
+- name: UFW default deny incoming, enabled
+  community.general.ufw:
+    state: enabled
+    direction: incoming
+    policy: deny

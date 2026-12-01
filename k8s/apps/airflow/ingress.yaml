@@ -1,0 +1,12 @@
+# The chart names the Airflow 3 API server Service <release>-api-server.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: airflow
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: airflow.${DOMAIN}
+      http:
+        paths:
+          - { path: /, pathType: Prefix, backend: { service: { name: airflow-api-server, port: { number: 8080 } } } }

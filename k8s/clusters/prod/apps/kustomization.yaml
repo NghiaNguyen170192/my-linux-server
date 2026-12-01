@@ -1,0 +1,23 @@
+# One line per app that Flux should run. Each file is a Flux Kustomization
+# pointing at k8s/apps/<name>. Comment a line out to stop managing that app
+# (prune removes its objects; PVCs are never pruned and volumes use the
+# local-retain class, so data stays on disk).
+#
+# An app whose folder has a secret.enc.yaml must have that file committed
+# (encrypted with SOPS) before its line is enabled. See README "Secrets".
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - hello-func.yaml
+  # Migrated from selfhost/ (Docker Compose). Enable one at a time; see
+  # README "Migrating a Compose stack".
+  # - data.yaml
+  # - ghost.yaml
+  # - n8n.yaml
+  # - notebooks.yaml
+  # - beoni.yaml
+  # - keycloak.yaml
+  # - monitoring.yaml
+  # - homarr.yaml
+  # - airflow.yaml
+  # - komga.yaml

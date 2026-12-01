@@ -1,0 +1,67 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: pgadmin-data
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pgadmin
+spec:
+  selector:
+    app: pgadmin
+  ports:
+    - name: http
+      port: 80
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pgadmin
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: pgadmin
+  template:
+    metadata:
+      labels:
+        app: pgadmin
+    spec:
+      securityContext:
+        fsGroup: 5050
+      containers:
+        - name: pgadmin
+          image: dpage/pgadmin4:8.14
+          env:
+            - name: PGADMIN_DEFAULT_EMAIL
+              valueFrom: { secretKeyRef: { name: data, key: PGADMIN_DEFAULT_EMAIL } }
+            - name: PGADMIN_DEFAULT_PASSWORD
+              valueFrom: { secretKeyRef: { name: data, key: PGADMIN_DEFAULT_PASSWORD } }
+            - { name: PGADMIN_CONFIG_PROXY_X_PROTO_COUNT, value: "1" }
+            - { name: PGADMIN_CONFIG_PROXY_X_HOST_COUNT, value: "1" }
+            - { name: PGADMIN_CONFIG_PROXY_X_FOR_COUNT, value: "1" }
+            - { name: PGADMIN_DISABLE_POSTFIX, value: "true" }
+          ports:
+            - name: http
+              containerPort: 80
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/pgadmin
+          resources:
+            requests:
+              cpu: 10m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: pgadmin-data

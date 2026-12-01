@@ -1,0 +1,23 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: data
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: minio.${DOMAIN}
+      http:
+        paths:
+          - { path: /, pathType: Prefix, backend: { service: { name: minio, port: { name: console } } } }
+    - host: s3.${DOMAIN}
+      http:
+        paths:
+          - { path: /, pathType: Prefix, backend: { service: { name: minio, port: { name: api } } } }
+    - host: pgadmin.${DOMAIN}
+      http:
+        paths:
+          - { path: /, pathType: Prefix, backend: { service: { name: pgadmin, port: { name: http } } } }
+    - host: redisinsight.${DOMAIN}
+      http:
+        paths:
+          - { path: /, pathType: Prefix, backend: { service: { name: redisinsight, port: { name: http } } } }

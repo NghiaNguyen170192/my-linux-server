@@ -1,0 +1,22 @@
+# Migrated from the "beoni" profile in selfhost/data/docker-compose.yml.
+# The beoni-oms repo publishes the images to Docker Hub. To deploy a new build
+# automatically, have that repo send a repository_dispatch to this one (see
+# README "Images built in another repository"); CI then rewrites newTag below.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: beoni
+resources:
+  - namespace.yaml
+  - secret.enc.yaml
+  - backend.yaml
+  - frontend.yaml
+  - ingress.yaml
+components:
+  - ../../components/app-namespace
+images:
+  - name: beoni-oms-backend
+    newName: docker.io/DOCKERHUB_USERNAME/beoni-oms-backend   # set your Docker Hub user
+    newTag: latest
+  - name: beoni-oms-frontend
+    newName: docker.io/DOCKERHUB_USERNAME/beoni-oms-frontend
+    newTag: latest

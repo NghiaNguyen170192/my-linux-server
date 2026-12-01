@@ -1,0 +1,40 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: n8n-runners
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: n8n-runners
+  template:
+    metadata:
+      labels:
+        app: n8n-runners
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: runners
+          image: n8nio/runners:2.40.0
+          env:
+            - { name: N8N_RUNNERS_TASK_BROKER_URI, value: "http://n8n:5679" }
+            - name: N8N_RUNNERS_AUTH_TOKEN
+              valueFrom: { secretKeyRef: { name: n8n, key: N8N_RUNNERS_AUTH_TOKEN } }
+            - { name: N8N_RUNNERS_TASK_TIMEOUT, value: "300" }
+            - { name: N8N_RUNNERS_AUTO_SHUTDOWN_TIMEOUT, value: "0" }
+            - { name: GENERIC_TIMEZONE, value: "${TZ}" }
+          volumeMounts:
+            - name: config
+              mountPath: /etc/n8n-task-runners.json
+              subPath: n8n-task-runners.json
+              readOnly: true
+          resources:
+            requests:
+              cpu: 25m
+              memory: 128Mi
+            limits:
+              memory: 1Gi
+      volumes:
+        - name: config
+          configMap:
+            name: n8n-task-runners

@@ -1,0 +1,12 @@
+# Migrated from selfhost/ghost/docker-compose.yml. Served on the apex domain.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: ghost
+resources:
+  - namespace.yaml
+  - secret.enc.yaml
+  - mysql.yaml
+  - ghost.yaml
+  - ingress.yaml
+components:
+  - ../../components/app-namespace

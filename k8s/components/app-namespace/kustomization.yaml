@@ -1,0 +1,21 @@
+# Add to every app's kustomization.yaml under `components:`. It gives the app:
+#  1. Network isolation: ingress into the namespace only from pods in the same
+#     namespace, from Traefik (kube-system) and from Prometheus (monitoring).
+#     Same idea as the old Docker networks. k3s enforces NetworkPolicy.
+#  2. Data safety for every PersistentVolumeClaim: the Retain storage class,
+#     and Flux never deletes the PVC when the app is removed from git.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - networkpolicy.yaml
+patches:
+  - target:
+      kind: PersistentVolumeClaim
+    patch: |-
+      - op: add
+        path: /metadata/annotations
+        value:
+          kustomize.toolkit.fluxcd.io/prune: disabled
+      - op: add
+        path: /spec/storageClassName
+        value: local-retain

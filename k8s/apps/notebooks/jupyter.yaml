@@ -1,0 +1,113 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: jupyter-work
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: jupyter-local
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: jupyter-conda-envs
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: jupyter
+spec:
+  selector:
+    app: jupyter
+  ports:
+    - name: http
+      port: 8888
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: jupyter
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: jupyter
+  template:
+    metadata:
+      labels:
+        app: jupyter
+    spec:
+      securityContext:
+        fsGroup: 100
+      containers:
+        - name: jupyter
+          image: quay.io/jupyter/base-notebook:2026-07-13
+          args:
+            - start-notebook.py
+            - --ServerApp.trust_xheaders=True
+            - --ServerApp.allow_remote_access=True
+            - --ServerApp.root_dir=/home/jovyan/work
+          env:
+            - { name: JUPYTER_ENABLE_LAB, value: "yes" }
+            - { name: RESTARTABLE, value: "yes" }
+            - name: JUPYTER_TOKEN
+              valueFrom: { secretKeyRef: { name: notebooks, key: JUPYTER_TOKEN } }
+          ports:
+            - name: http
+              containerPort: 8888
+          readinessProbe:
+            httpGet:
+              path: /api/status
+              port: http
+              httpHeaders:
+                - name: Accept
+                  value: application/json
+            periodSeconds: 15
+            failureThreshold: 4
+          volumeMounts:
+            - { name: work, mountPath: /home/jovyan/work }
+            - { name: local, mountPath: /home/jovyan/.local }
+            - { name: conda-envs, mountPath: /opt/conda/envs }
+          resources:
+            requests:
+              cpu: 25m
+              memory: 256Mi
+            limits:
+              memory: 2Gi
+      volumes:
+        - name: work
+          persistentVolumeClaim: { claimName: jupyter-work }
+        - name: local
+          persistentVolumeClaim: { claimName: jupyter-local }
+        - name: conda-envs
+          persistentVolumeClaim: { claimName: jupyter-conda-envs }
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: jupyter
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: notebooks.${DOMAIN}
+      http:
+        paths:
+          - { path: /, pathType: Prefix, backend: { service: { name: jupyter, port: { name: http } } } }

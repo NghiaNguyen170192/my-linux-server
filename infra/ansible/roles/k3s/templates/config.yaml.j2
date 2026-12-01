@@ -1,0 +1,15 @@
+# Managed by Ansible (infra/ansible/roles/k3s). Edits here are overwritten.
+write-kubeconfig-mode: "0600"
+node-name: selfhost
+cluster-cidr: {{ k3s_pod_cidr }}
+service-cidr: {{ k3s_service_cidr }}
+# servicelb (klipper) would publish Traefik on host ports 80/443 through
+# iptables rules that bypass UFW. Cloudflare Tunnel reaches Traefik from inside
+# the cluster, so no LoadBalancer is needed.
+disable:
+  - servicelb
+secrets-encryption: true
+kubelet-arg:
+  - "max-pods=110"
+  - "image-gc-high-threshold=80"
+  - "image-gc-low-threshold=60"

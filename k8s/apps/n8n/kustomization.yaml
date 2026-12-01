@@ -1,0 +1,17 @@
+# Migrated from selfhost/n8n/docker-compose.yml.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: n8n
+resources:
+  - namespace.yaml
+  - secret.enc.yaml
+  - n8n.yaml
+  - runners.yaml
+  - ingress.yaml
+components:
+  - ../../components/app-namespace
+configMapGenerator:
+  - name: n8n-task-runners
+    files:
+      # Same file the Compose stack mounts; kept in one place.
+      - n8n-task-runners.json

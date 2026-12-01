@@ -1,0 +1,115 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: beoni-media
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: beoni-backend
+spec:
+  selector:
+    app: beoni-backend
+  ports:
+    - name: http
+      port: 8000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: beoni-backend
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: beoni-backend
+  template:
+    metadata:
+      labels:
+        app: beoni-backend
+    spec:
+      imagePullSecrets:
+        - name: dockerhub-pull
+      # Compose ran beoni-db-init and beoni-prestart as one-shot containers before
+      # the backend. Init containers do the same on every rollout, in order.
+      initContainers:
+        - name: db-init
+          image: postgres:16-alpine
+          envFrom:
+            - secretRef:
+                name: beoni
+            - secretRef:
+                name: beoni-db-admin
+          env:
+            - { name: PGHOST, value: postgres.data.svc.cluster.local }
+          command: ["sh", "-ec"]
+          args:
+            - |
+              until pg_isready -q; do sleep 2; done
+              psql -d postgres -v ON_ERROR_STOP=1 \
+                -v app_user="$POSTGRES_USER" \
+                -v app_pass="$POSTGRES_PASSWORD" \
+                -v app_db="$POSTGRES_DB" <<'SQL'
+              SELECT format('CREATE ROLE %I LOGIN PASSWORD %L', :'app_user', :'app_pass')
+              WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'app_user') \gexec
+              SELECT format('ALTER ROLE %I WITH LOGIN PASSWORD %L', :'app_user', :'app_pass')
+              WHERE EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'app_user') \gexec
+              SELECT format('CREATE DATABASE %I OWNER %I', :'app_db', :'app_user')
+              WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = :'app_db') \gexec
+              SQL
+        - name: prestart
+          image: beoni-oms-backend
+          command: ["bash", "scripts/prestart.sh"]
+          envFrom:
+            - configMapRef:
+                name: beoni-env
+            - secretRef:
+                name: beoni
+      containers:
+        - name: backend
+          image: beoni-oms-backend
+          envFrom:
+            - configMapRef:
+                name: beoni-env
+            - secretRef:
+                name: beoni
+          ports:
+            - name: http
+              containerPort: 8000
+          readinessProbe:
+            httpGet:
+              path: /api/v1/utils/health-check/
+              port: http
+            periodSeconds: 10
+          volumeMounts:
+            - name: media
+              mountPath: /app/backend/media
+          resources:
+            requests:
+              cpu: 50m
+              memory: 192Mi
+            limits:
+              memory: 768Mi
+      volumes:
+        - name: media
+          persistentVolumeClaim:
+            claimName: beoni-media
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: beoni-env
+data:
+  PROJECT_NAME: Beoni OMS
+  FRONTEND_HOST: https://beoni.${DOMAIN}
+  ENVIRONMENT: production
+  BACKEND_CORS_ORIGINS: https://beoni.${DOMAIN}
+  POSTGRES_SERVER: postgres.data.svc.cluster.local
+  POSTGRES_PORT: "5432"

@@ -1,0 +1,11 @@
+# Migrated from selfhost/management/docker-compose.yml. The Docker integration
+# (socket proxy) is gone; add a Kubernetes integration in Homarr if you want one.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: homarr
+resources:
+  - namespace.yaml
+  - secret.enc.yaml
+  - homarr.yaml
+components:
+  - ../../components/app-namespace

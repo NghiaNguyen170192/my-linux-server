@@ -1,0 +1,73 @@
+# Check values against the chart version Flux resolves before enabling:
+#   helm show values apache-airflow/airflow --version <v>
+# The chart validates values against a JSON schema, so an unknown key fails
+# the install (Flux reports it: flux get helmreleases -n airflow).
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: HelmRepository
+metadata:
+  name: apache-airflow
+spec:
+  interval: 12h
+  url: https://airflow.apache.org
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: airflow
+spec:
+  interval: 30m
+  timeout: 20m
+  chart:
+    spec:
+      chart: airflow
+      version: ">=1.18.0 <2.0.0"
+      sourceRef:
+        kind: HelmRepository
+        name: apache-airflow
+  install:
+    remediation:
+      retries: 2
+  upgrade:
+    remediation:
+      retries: 2
+  valuesFrom:
+    - kind: Secret
+      name: airflow-admin
+      valuesKey: password
+      targetPath: webserver.defaultUser.password
+  values:
+    defaultAirflowRepository: apache/airflow
+    defaultAirflowTag: "3.0.6"
+    airflowVersion: "3.0.6"
+    executor: LocalExecutor
+    postgresql:
+      enabled: false
+    redis:
+      enabled: false
+    data:
+      metadataSecretName: airflow-metadata
+    fernetKeySecretName: airflow-fernet
+    webserver:
+      defaultUser:
+        enabled: true
+        role: Admin
+        username: airflow
+        email: airflow@example.invalid
+        firstName: Airflow
+        lastName: Admin
+    dags:
+      gitSync:
+        enabled: true
+        repo: https://github.com/NghiaNguyen170192/my-linux-server.git
+        branch: main
+        subPath: selfhost/data/dags
+        period: 60s
+    config:
+      core:
+        load_examples: "False"
+        dags_are_paused_at_creation: "True"
+      api:
+        base_url: https://airflow.${DOMAIN}
+    triggerer:
+      persistence:
+        size: 2Gi

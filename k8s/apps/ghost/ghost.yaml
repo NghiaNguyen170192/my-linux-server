@@ -1,0 +1,84 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ghost-content
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ghost
+spec:
+  selector:
+    app: ghost
+  ports:
+    - name: http
+      port: 2368
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ghost
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: ghost
+  template:
+    metadata:
+      labels:
+        app: ghost
+    spec:
+      initContainers:
+        - name: wait-for-db
+          image: mysql:8.0
+          command: ["sh", "-c", "until mysqladmin ping -h ghost-db -uroot -p\"$MYSQL_ROOT_PASSWORD\" --silent; do sleep 3; done"]
+          env:
+            - name: MYSQL_ROOT_PASSWORD
+              valueFrom: { secretKeyRef: { name: ghost, key: GHOST_DB_ROOT_PASSWORD } }
+      containers:
+        - name: ghost
+          image: ghost:5-alpine
+          env:
+            - { name: NODE_ENV, value: production }
+            - { name: url, value: "https://${DOMAIN}" }
+            - { name: database__client, value: mysql }
+            - { name: database__connection__host, value: ghost-db }
+            - { name: database__connection__user, value: ghost }
+            - name: database__connection__password
+              valueFrom: { secretKeyRef: { name: ghost, key: GHOST_DB_PASSWORD } }
+            - { name: database__connection__database, value: ghost }
+          ports:
+            - name: http
+              containerPort: 2368
+          # TCP, not HTTP: Ghost redirects to the public URL and an HTTP probe
+          # would follow it out of the cluster.
+          readinessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 60
+            periodSeconds: 20
+          volumeMounts:
+            - name: content
+              mountPath: /var/lib/ghost/content
+          resources:
+            requests:
+              cpu: 50m
+              memory: 256Mi
+            limits:
+              memory: 768Mi
+      volumes:
+        - name: content
+          persistentVolumeClaim:
+            claimName: ghost-content

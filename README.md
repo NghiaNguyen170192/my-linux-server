@@ -4,6 +4,257 @@ Docker services on a VPS, with nginx as the only process on ports 80 and 443. Cl
 
 The stacks live in [`selfhost/`](selfhost/README.md). The current step is the deploy login. Networking, management, and the other containers, and their DNS names, come after that login works.
 
+> **Moving to Kubernetes.** The services are being moved from Docker Compose to k3s, deployed by GitOps. The next section covers that setup. Everything after it, from [Services](#services) on, is the Compose setup, which keeps running until each stack has moved.
+
+## Kubernetes (k3s) and GitOps
+
+```mermaid
+flowchart LR
+  dev[git push] --> gha[GitHub Actions]
+  gha -- build --> ghcr[(GHCR images)]
+  gha -- "commit new tag" --> repo[(this repo)]
+  subgraph server[VPS]
+    flux[Flux] -- "polls every 1m" --> repo
+    flux --> apps[Deployments]
+    cfd[cloudflared] --> traefik[Traefik] --> apps
+  end
+  apps -- pull --> ghcr
+  user[Browser] --> cf[Cloudflare edge, TLS] -- tunnel --> cfd
+```
+
+### What each piece does
+
+| Piece | Choice | Why |
+| --- | --- | --- |
+| Kubernetes | **k3s**, one node | A single binary that runs in about 500 MB of RAM. Traefik, local-path storage and NetworkPolicy come with it. Rancher Desktop also runs k3s, so manifests behave the same on your PC. |
+| Host setup | **Ansible** (`infra/ansible`) | Server setup means packages, sysctl, UFW, fail2ban and the k3s install, done over SSH and safe to run again. Ansible is built for that. It replaces `bootstrap-vps.sh` and reuses the files in `selfhost/security/`. |
+| Cloudflare | **OpenTofu** (`infra/tofu/cloudflare`) | The tunnel, DNS records and Access apps are API objects with state, which suits Terraform-style tools. OpenTofu is the open-source fork, and it can encrypt its state, which holds the tunnel secret. The state file lives in a private R2 bucket. |
+| HTTPS and DNS | **Cloudflare Tunnel** | `cloudflared` runs in the cluster and connects out to Cloudflare. Cloudflare handles TLS at the edge. After cutover, the apex and `*` point at the tunnel, so a new Ingress host works without a DNS change. There is no origin certificate, no certbot cron, and ports 80/443 can close. cert-manager with DNS-01 would add certificates and renewals for no gain, because Cloudflare proxies everything anyway. |
+| Deploys | **Flux** (GitOps) | The cluster pulls from git, so GitHub holds no kubeconfig, and the API port stays closed. Flux is lighter than Argo CD, which matters on a 4 GB VPS, and it decrypts SOPS secrets itself. |
+| Secrets | **SOPS + age** | Each app's `secret.enc.yaml` is encrypted in git. Only the cluster has the private key, as the Kubernetes Secret `flux-system/sops-age`. CI fails if a plaintext `Secret` is committed. |
+| Registry | **GHCR** | Pushes use the workflow's built-in `GITHUB_TOKEN`, so no registry password is stored. |
+
+### Layout
+
+```text
+apps/<name>/                 source + Dockerfile of images built in this repo (apps/hello-func = template)
+k8s/clusters/prod/           what Flux applies: infrastructure.yaml + apps/<name>.yaml per app
+k8s/infrastructure/          cloudflared, the local-retain StorageClass
+k8s/apps/<name>/             one folder per app: namespace, workloads, ingress, secret.enc.yaml
+k8s/components/app-namespace NetworkPolicy + PVC safety, included by every app
+k8s/templates/service/       what scripts/new-service.ps1 copies
+infra/tofu/cloudflare/       tunnel, DNS, Access
+infra/ansible/               base hardening, k3s, Flux bootstrap
+scripts/                     new-service.ps1, validate-k8s.sh, migrate-volume.sh, ...
+templates/github/            workflow to copy into other repos that publish images here
+```
+
+### Pipeline
+
+| Event | Workflow | Result |
+| --- | --- | --- |
+| PR or push | `ci.yml` | Renders every kustomization, checks it with kubeconform, blocks plaintext Secrets, and validates OpenTofu and Ansible. |
+| Push to `main` touching `apps/<name>/` | `build-deploy.yml` | Builds `ghcr.io/<owner>/<name>:sha-<commit>`, sets `newTag` in `k8s/apps/<name>/kustomization.yaml`, and commits. Flux rolls the app out within about a minute. |
+| `repository_dispatch` `image-published` | `build-deploy.yml` | Another repo pushed an image. The tag is set and Flux deploys it. |
+| Push to `main` touching `k8s/` | (Flux) | Flux applies it. No workflow is involved. |
+| Push touching `infra/tofu/`, or a manual run | `infra.yml` | OpenTofu plans and applies. A manual run with **host** ticked also runs Ansible. |
+
+Rollback: revert the tag commit, or set `newTag` back by hand. Flux applies it.
+
+Check what Flux is doing from your PC (see [kubectl access](#kubectl-access)):
+
+```powershell
+flux get kustomizations
+```
+
+### Bootstrap (one time)
+
+The server is the same VPS and deploy user as the Compose setup. k3s runs next to Docker during the migration. It does not use ports 80/443 (servicelb is off and Traefik is ClusterIP), so the live nginx is not affected.
+
+**1. Tools on your PC.** `kubectl` and `helm` already come with Rancher Desktop. Install the rest:
+
+```powershell
+winget install --id FiloSottile.age -e
+```
+
+```powershell
+winget install --id Mozilla.SOPS -e
+```
+
+```powershell
+winget install --id FluxCD.Flux -e
+```
+
+**2. age key.** Generate it on your PC. The private key never goes into git, chat, or a ticket:
+
+```powershell
+New-Item -ItemType Directory -Force "$env:APPDATA\sops\age" | Out-Null; age-keygen -o "$env:APPDATA\sops\age\keys.txt"
+```
+
+- Put the printed `Public key: age1...` into `.sops.yaml` in place of `AGE_PUBLIC_KEY_REPLACE_ME`, then commit it. It is safe to share.
+- Copy the whole contents of `keys.txt` into the GitHub secret **`SOPS_AGE_KEY`** (Settings → Secrets and variables → Actions), and into your password manager. If you lose it, every `secret.enc.yaml` has to be re-created.
+- sops on Windows finds the key at `%APPDATA%\sops\age\keys.txt`.
+
+**3. Cloudflare and GitHub secrets for OpenTofu.**
+
+1. **R2 → Create bucket** `selfhost-tofu-state`. If you use a different name, set the repository variable `TOFU_STATE_BUCKET`. Then **R2 → Manage API tokens → Create**, with Object Read & Write on that bucket only. Save the key pair as `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`.
+2. **My Profile → API Tokens → Create Custom Token** with *Account · Cloudflare Tunnel · Edit*, *Zone · DNS · Edit* (your zone), and, if you will manage Access here, *Account · Access: Apps and Policies · Edit*. Save it as `CLOUDFLARE_INFRA_API_TOKEN`. The existing `CLOUDFLARE_API_TOKEN` stays as it is for certbot.
+3. Save `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_ZONE_ID`, both from the domain's overview page.
+4. Save `TOFU_STATE_PASSPHRASE`, a random string of 32+ characters (`openssl rand -hex 32`), and keep a copy in your password manager.
+5. Optional: save `ACCESS_EMAILS` as a JSON list, `["you@example.com"]`.
+
+`SSH_HOST`, `SSH_USER`, `SSH_PRIVATE_KEY` and `DOMAIN` are reused from the Compose setup.
+
+**4. Run Actions → Infra → Run workflow** with **Cloudflare** and **host** ticked. OpenTofu creates the tunnel and the `hello` CNAME. Ansible installs k3s and Flux, then stores the age key, the tunnel token and `DOMAIN` in the cluster. Flux starts applying `k8s/clusters/prod`. To gate every apply on your approval, add required reviewers to the `production` environment (Settings → Environments).
+
+**5. First deploy.** Push any change under `apps/hello-func/`, or run **Build and deploy** by hand. The first image push creates a private GHCR package. Either make it public (Package settings → Change visibility) or add a `ghcr-pull` secret ([Private images](#private-images)). Then check:
+
+```powershell
+curl.exe https://hello.YOUR_DOMAIN/api/hello
+```
+
+The response shows `version: sha-...`, the commit that was deployed.
+
+### Secrets
+
+Each app keeps its Kubernetes Secrets in `k8s/apps/<app>/secret.enc.yaml`, encrypted with SOPS. `secret.example.yaml` next to it shows the keys and is never applied.
+
+To create or edit a secret on your PC:
+
+```powershell
+Copy-Item k8s\apps\ghost\secret.example.yaml k8s\apps\ghost\secret.enc.yaml
+```
+
+```powershell
+sops k8s\apps\ghost\secret.enc.yaml
+```
+
+When you save, sops encrypts the file (`sops --encrypt --in-place <file>` does the same for a file already filled in). Commit it, and Flux decrypts it in the cluster. `scripts/check-secrets.sh` runs in CI and fails on anything unencrypted.
+
+**Import from the existing GitHub secrets.** The passwords the Compose stack uses are already GitHub secrets, and the data volumes only accept those values. **Actions → Import secrets to SOPS** builds every app's `secret.enc.yaml` from them, encrypts each file with the public key, and opens a PR. It skips any app whose secrets are not all set. Turn on *Settings → Actions → General → Allow GitHub Actions to create pull requests* first.
+
+### Adding a service
+
+```powershell
+.\scripts\new-service.ps1 -Name my-api -Port 8080 -HealthPath /healthz
+```
+
+The script creates `k8s/apps/my-api/` (Deployment, Service, Ingress at `my-api.<domain>`, NetworkPolicy), adds `k8s/clusters/prod/apps/my-api.yaml`, and turns it on. With `-Scaffold` it also copies `apps/hello-func` as starting source, which CI then builds on every push. Commit, push, and the app is live once its image exists. Before cutover, also add the host label to `k8s_hosts` in `infra/tofu/cloudflare/selfhost.auto.tfvars`. After cutover, no DNS change is needed. Admin UIs go in `access_protected_hosts`.
+
+### Adding a .NET Azure Functions app
+
+`apps/hello-func` is a working .NET 8 isolated Functions app in a container. It is the pattern for the Merchant Suite and ABA bank-file functions. The Functions host runs outside Azure as an ordinary container:
+
+- **Image.** Copy `apps/hello-func/Dockerfile`. It builds with `sdk:8.0` and runs on `azure-functions/dotnet-isolated:4-dotnet-isolated8.0`, listening on port 80. For a project inside a solution, pass `--build-arg PROJECT=src/X/X.csproj`, with the solution folder as the build context.
+- **Health.** Add an anonymous `GET /api/health` function, like `Functions.Health`. The probes call it.
+- **Key Vault.** Outside Azure there is no managed identity. `DefaultAzureCredential` falls back to `EnvironmentCredential`, so put a service principal's `AZURE_TENANT_ID`, `AZURE_CLIENT_ID` and `AZURE_CLIENT_SECRET` in the app's `secret.enc.yaml` and load them with `envFrom`. Grant that principal *get/list* on the vault. No code change is needed.
+- **Dataverse.** The ClientSecret connection string goes in the same secret, under the setting name the app already reads. Double underscores map to nested config keys: `Dataverse__ConnectionString`.
+- **Timer, queue and blob triggers** need `AzureWebJobsStorage`. Use a real storage account connection string, as a secret. HTTP-only apps can leave it out.
+- **Function keys.** Outside Azure the host keeps keys on local disk, and they change when the pod restarts. For endpoints that must not be public, prefer `AuthorizationLevel.Anonymous` plus Cloudflare Access (service tokens for machine callers), or check a shared secret header in code. Webhook callbacks from Merchant Suite usually need a public host, and the code should verify their signature.
+- **Two ways to build.** Keep the source in its own repo (Fundraising) and copy `templates/github/publish-to-selfhost.yml` there. Or vendor the source under `apps/<name>/` and let `build-deploy.yml` build it.
+
+```powershell
+.\scripts\new-service.ps1 -Name merchant-suite -Kind function -Image ghcr.io/nghianguyen170192/merchant-suite
+```
+
+### Images built in another repository
+
+That repo pushes its image, then sends this repo a `repository_dispatch`. The bump job checks the values, sets the tag, and commits:
+
+```text
+POST /repos/NghiaNguyen170192/my-linux-server/dispatches
+{"event_type":"image-published","client_payload":{"app":"beoni","image":"beoni-oms-backend","tag":"sha-abc123"}}
+```
+
+`templates/github/publish-to-selfhost.yml` is a ready-made workflow for this. The calling repo needs a fine-grained PAT limited to this repo with *Contents: read and write*. For beoni, add the dispatch step to the beoni-oms publish workflow, sending one dispatch per image, and set your Docker Hub user in `k8s/apps/beoni/kustomization.yaml`.
+
+### Private images
+
+For private GHCR packages, add this to the app's `secret.enc.yaml`. The template Deployment already references it:
+
+```powershell
+kubectl create secret docker-registry ghcr-pull --docker-server=ghcr.io --docker-username=<github-user> --docker-password=<PAT with read:packages> --dry-run=client -o yaml
+```
+
+### Migrating a Compose stack
+
+Move one stack at a time, so the 4 GB VPS never runs both copies of a service.
+
+1. Have the app's `secret.enc.yaml` in `main`, from the import workflow or written by hand.
+2. Stop the Compose stack on the server. Example: `docker compose --env-file .env -f n8n/docker-compose.yml down`. Volumes are kept.
+3. Uncomment the app in `k8s/clusters/prod/apps/kustomization.yaml`. Also add its hosts to `k8s_hosts` and delete their old `A` records in Cloudflare. A CNAME cannot coexist with an A record of the same name. Merge.
+4. Once its PVCs exist, pause Flux and stop the pods: `flux suspend kustomization n8n`, then `kubectl -n n8n scale deploy,sts --all --replicas=0`.
+5. Copy the data on the server: `sudo bash scripts/migrate-volume.sh n8n_n8n-data n8n n8n-data`. The mapping is below.
+6. `flux resume kustomization n8n`, then check the site.
+
+| Compose volume / path | Namespace / PVC |
+| --- | --- |
+| `data_postgres-db-volume` | `data` / `data-postgres-0` |
+| `data_redis-data` | `data` / `data-redis-0` |
+| `/var/lib/selfhost/minio/data` | `data` / `minio-data` |
+| `data_pgadmin-data` | `data` / `pgadmin-data` |
+| `management_redisinsight-data` | `data` / `redisinsight-data` |
+| `ghost_ghost-db` | `ghost` / `data-ghost-db-0` |
+| `ghost_ghost-content` | `ghost` / `ghost-content` |
+| `n8n_n8n-data` | `n8n` / `n8n-data` |
+| `notebooks_jupyter-work`, `_jupyter-local`, `_jupyter-conda-envs` | `notebooks` / `jupyter-work`, `jupyter-local`, `jupyter-conda-envs` |
+| `data_beoni-media` | `beoni` / `beoni-media` |
+| `management_grafana-data`, `management_uptime-kuma-data` | `monitoring` / `grafana-data`, `uptime-kuma-data` |
+| `management_prometheus-data` | `monitoring` / `data-prometheus-0` (or start fresh) |
+| `management_homarr-data` | `homarr` / `homarr-data` |
+| `/var/lib/selfhost/komga/config` | `komga` / `komga-config` (the library stays a host path) |
+
+Move `data` first: beoni, keycloak and airflow depend on it. Postgres stays on 16, so copying the data directory works. `pg_dump` from [Operate](#13-operate) is the fallback.
+
+Changes from Compose:
+
+- **Not carried over:** Portainer and the Docker socket proxy (Docker-only), the nginx and certbot containers (replaced by the tunnel and Traefik), the nginx fail2ban jails, and Flower.
+- **Airflow** uses the official Helm chart with LocalExecutor, which drops the Celery worker. DAGs come from `selfhost/data/dags` by git-sync. Check `k8s/apps/airflow/helmrelease.yaml` against `helm show values` for the chart version before you enable it.
+
+### Cutover
+
+When every stack runs on k3s:
+
+1. In Cloudflare, delete the `@` and `*` A records. Set `cutover = true` in `selfhost.auto.tfvars` and empty `k8s_hosts`, then merge. The apex and every subdomain now go to the tunnel.
+2. Run **Infra** with **host** ticked and **legacy_web_open** unticked. UFW closes 80/443, and only SSH stays open.
+3. On the server, stop the remaining Compose stacks. Remove the certbot cron (`/etc/cron.d/selfhost-certbot`) and Docker once you no longer need the old volumes.
+4. Delete `.github/workflows/deploy.yml` and `selfhost/`, except `selfhost/security` and `selfhost/data/dags`, which the new setup reuses.
+5. Optional: move the Access apps you made by hand into `access_protected_hosts`. Delete the old ones in the dashboard first, or `tofu import` them.
+
+### kubectl access
+
+The API server is not exposed. From your PC, tunnel it over SSH:
+
+```powershell
+ssh -i $env:USERPROFILE\.ssh\deploy_key -N -L 6443:127.0.0.1:6443 USERNAME@YOUR_VPS_ADDRESS
+```
+
+Copy the kubeconfig once, in a second terminal:
+
+```powershell
+scp -i $env:USERPROFILE\.ssh\deploy_key USERNAME@YOUR_VPS_ADDRESS:.kube/config $env:USERPROFILE\.kube\selfhost.yaml
+```
+
+Then point kubectl at it:
+
+```powershell
+$env:KUBECONFIG = "$env:USERPROFILE\.kube\selfhost.yaml"; kubectl get pods -A
+```
+
+### Local checks
+
+```powershell
+bash scripts/validate-k8s.sh
+```
+
+To try an app on Rancher Desktop:
+
+```powershell
+kubectl kustomize k8s/apps/hello-func | ForEach-Object { $_ -replace '\$\{DOMAIN\}','localhost' -replace '\$\{TZ\}','Etc/UTC' } | kubectl apply -f -
+```
+
+Then call it with `curl.exe -H "Host: hello.localhost" http://127.0.0.1/api/hello`.
+
 ## Services
 
 ```mermaid

@@ -1,0 +1,74 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: homarr-data
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: homarr
+spec:
+  selector:
+    app: homarr
+  ports:
+    - name: http
+      port: 7575
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: homarr
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: homarr
+  template:
+    metadata:
+      labels:
+        app: homarr
+    spec:
+      containers:
+        - name: homarr
+          image: ghcr.io/homarr-labs/homarr:latest
+          env:
+            - { name: TZ, value: "${TZ}" }
+            - name: SECRET_ENCRYPTION_KEY
+              valueFrom: { secretKeyRef: { name: homarr, key: SECRET_ENCRYPTION_KEY } }
+          ports:
+            - name: http
+              containerPort: 7575
+          readinessProbe:
+            tcpSocket:
+              port: http
+          volumeMounts:
+            - { name: data, mountPath: /appdata }
+          resources:
+            requests:
+              cpu: 25m
+              memory: 192Mi
+            limits:
+              memory: 768Mi
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: homarr-data
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: homarr
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: homarr.${DOMAIN}
+      http:
+        paths:
+          - { path: /, pathType: Prefix, backend: { service: { name: homarr, port: { name: http } } } }

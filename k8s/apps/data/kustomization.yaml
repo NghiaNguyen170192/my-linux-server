@@ -1,0 +1,20 @@
+# Migrated from selfhost/data/docker-compose.yml (core services) and
+# selfhost/management (RedisInsight). Airflow is k8s/apps/airflow.
+# Other namespaces reach Postgres at postgres.data.svc.cluster.local:5432 and
+# Redis at redis.data.svc.cluster.local:6379 when their Namespace carries the
+# label selfhost/db-access: "true".
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: data
+resources:
+  - namespace.yaml
+  - secret.enc.yaml
+  - networkpolicy-db.yaml
+  - postgres.yaml
+  - redis.yaml
+  - minio.yaml
+  - pgadmin.yaml
+  - redisinsight.yaml
+  - ingress.yaml
+components:
+  - ../../components/app-namespace

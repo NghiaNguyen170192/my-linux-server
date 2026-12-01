@@ -1,0 +1,157 @@
+name: Infra
+
+# OpenTofu (Cloudflare tunnel, DNS, Access) and Ansible (host, k3s, Flux).
+#   - PR touching infra/tofu: plan only
+#   - push to main touching infra/tofu: plan + apply (gate it with required
+#     reviewers on the "production" environment if you want a manual OK)
+#   - manual run: pick Cloudflare and/or host
+on:
+  pull_request:
+    paths: ["infra/tofu/**"]
+  push:
+    branches: [main]
+    paths: ["infra/tofu/**"]
+  workflow_dispatch:
+    inputs:
+      cloudflare:
+        description: Apply OpenTofu (tunnel, DNS, Access)
+        type: boolean
+        default: true
+      host:
+        description: Run Ansible on the server (hardening, k3s, Flux, bootstrap secrets)
+        type: boolean
+        default: false
+      legacy_web_open:
+        description: Keep ports 80/443 open for the old Docker nginx (untick after cutover)
+        type: boolean
+        default: true
+
+concurrency:
+  group: infra
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  TOFU_VERSION: 1.13.11
+  TOFU_DIR: infra/tofu/cloudflare
+
+jobs:
+  tofu:
+    if: github.event_name != 'workflow_dispatch' || inputs.cloudflare
+    runs-on: ubuntu-latest
+    environment: ${{ github.event_name == 'pull_request' && 'plan' || 'production' }}
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_INFRA_API_TOKEN }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      TF_VAR_account_id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      TF_VAR_zone_id: ${{ secrets.CLOUDFLARE_ZONE_ID }}
+      TF_VAR_domain: ${{ secrets.DOMAIN }}
+      TF_VAR_state_passphrase: ${{ secrets.TOFU_STATE_PASSPHRASE }}
+      TF_VAR_access_emails: ${{ secrets.ACCESS_EMAILS || '[]' }}
+      STATE_BUCKET: ${{ vars.TOFU_STATE_BUCKET || 'selfhost-tofu-state' }}
+    defaults:
+      run:
+        working-directory: ${{ env.TOFU_DIR }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check secrets
+        run: |
+          set -euo pipefail
+          missing=0
+          for n in CLOUDFLARE_API_TOKEN AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY TF_VAR_account_id TF_VAR_zone_id TF_VAR_domain TF_VAR_state_passphrase; do
+            [[ -n "${!n}" ]] || { echo "Missing: ${n} (see README, Bootstrap step 2)"; missing=1; }
+          done
+          exit "${missing}"
+      - uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: ${{ env.TOFU_VERSION }}
+          tofu_wrapper: false
+      - name: Init
+        run: |
+          tofu init -input=false \
+            -backend-config="bucket=${STATE_BUCKET}" \
+            -backend-config="endpoints={s3=\"https://${TF_VAR_account_id}.r2.cloudflarestorage.com\"}"
+      - run: tofu fmt -check -recursive
+      - run: tofu plan -input=false -out=tfplan
+      - name: Apply
+        if: github.event_name != 'pull_request'
+        run: tofu apply -input=false tfplan
+
+  host:
+    needs: tofu
+    # Runs after tofu, or alone when Cloudflare was not ticked.
+    if: always() && github.event_name == 'workflow_dispatch' && inputs.host && (needs.tofu.result == 'success' || needs.tofu.result == 'skipped')
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 45
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      TF_VAR_account_id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      TF_VAR_zone_id: ${{ secrets.CLOUDFLARE_ZONE_ID }}
+      TF_VAR_domain: ${{ secrets.DOMAIN }}
+      TF_VAR_state_passphrase: ${{ secrets.TOFU_STATE_PASSPHRASE }}
+      STATE_BUCKET: ${{ vars.TOFU_STATE_BUCKET || 'selfhost-tofu-state' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Open SSH
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_PORT: ${{ vars.SSH_PORT }}
+        run: |
+          set -euo pipefail
+          [[ "${SSH_USER}" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || { echo "SSH_USER must be a plain Linux username."; exit 1; }
+          umask 077
+          mkdir -p ~/.ssh
+          printf '%s\n' "${SSH_PRIVATE_KEY}" | tr -d '\r' > ~/.ssh/deploy_key
+          ssh-keygen -y -f ~/.ssh/deploy_key >/dev/null
+          port="${SSH_PORT:-22}"
+          ssh-keyscan -p "${port}" -H "${SSH_HOST}" >> ~/.ssh/known_hosts
+          printf '[selfhost]\nvps ansible_host=%s ansible_user=%s ansible_port=%s ansible_ssh_private_key_file=~/.ssh/deploy_key\n' \
+            "${SSH_HOST}" "${SSH_USER}" "${port}" > infra/ansible/inventory.ini
+
+      - uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: ${{ env.TOFU_VERSION }}
+          tofu_wrapper: false
+
+      - name: Read the tunnel token from state
+        working-directory: ${{ env.TOFU_DIR }}
+        run: |
+          set -euo pipefail
+          tofu init -input=false \
+            -backend-config="bucket=${STATE_BUCKET}" \
+            -backend-config="endpoints={s3=\"https://${TF_VAR_account_id}.r2.cloudflarestorage.com\"}" >/dev/null
+          umask 077
+          if tofu output -raw tunnel_token > "${RUNNER_TEMP}/tunnel_token" 2>/dev/null; then
+            echo "::add-mask::$(cat "${RUNNER_TEMP}/tunnel_token")"
+            echo "Tunnel token found."
+          else
+            : > "${RUNNER_TEMP}/tunnel_token"
+            echo "::warning::No tunnel in state yet. Run this workflow with Cloudflare ticked to create it."
+          fi
+
+      - name: Install Ansible
+        run: pipx install --include-deps ansible
+
+      - name: Converge the server
+        working-directory: infra/ansible
+        env:
+          DOMAIN: ${{ secrets.DOMAIN }}
+          SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
+          FLUX_GIT_DEPLOY_KEY: ${{ secrets.FLUX_GIT_DEPLOY_KEY }}
+          LEGACY_WEB_OPEN: ${{ inputs.legacy_web_open }}
+        run: |
+          set -euo pipefail
+          TUNNEL_TOKEN="$(cat "${RUNNER_TEMP}/tunnel_token")" \
+            ansible-playbook site.yml -e "legacy_web_open=${LEGACY_WEB_OPEN}"
+
+      - name: Clean up
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/tunnel_token" ~/.ssh/deploy_key

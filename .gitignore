@@ -277,3 +277,21 @@ terraform/*_override.tf.json
 terraform/.terraformrc
 terraform/terraform.rc
 
+
+# --- k3s / GitOps -----------------------------------------------------------
+# SOPS config holds only the public key; keep it despite *.sops.yaml above.
+!/.sops.yaml
+# age private keys
+*.agekey
+age.key
+keys.txt
+# OpenTofu
+infra/tofu/**/.terraform/
+infra/tofu/**/*.tfstate
+infra/tofu/**/*.tfstate.*
+infra/tofu/**/tfplan
+infra/tofu/**/crash.log
+infra/tofu/**/*.tfvars
+!infra/tofu/**/*.auto.tfvars
+# Ansible inventory is written from GitHub secrets
+infra/ansible/inventory.ini

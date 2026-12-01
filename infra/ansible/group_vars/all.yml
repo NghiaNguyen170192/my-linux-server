@@ -1,0 +1,20 @@
+# Pinned versions. Bump here and re-run the infra workflow to upgrade.
+k3s_version: v1.37.2+k3s1
+flux_version: 2.10.1
+
+cluster_domain: "{{ lookup('ansible.builtin.env', 'DOMAIN') }}"
+cluster_tz: Asia/Ho_Chi_Minh
+
+ssh_port: "{{ ansible_port | default(22) }}"
+
+# k3s defaults. UFW must let pods and services talk to the node.
+k3s_pod_cidr: 10.42.0.0/16
+k3s_service_cidr: 10.43.0.0/16
+
+# true while the Docker nginx still serves part of the site. Set to false after
+# the Cloudflare cutover: the tunnel is outbound-only, so 80/443 can close.
+legacy_web_open: true
+
+# Repo files reused from the Compose setup.
+selfhost_security_dir: "{{ playbook_dir }}/../../selfhost/security"
+flux_sync_manifest: "{{ playbook_dir }}/../../k8s/clusters/prod/flux-system/sync.yaml"

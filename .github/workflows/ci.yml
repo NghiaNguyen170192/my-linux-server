@@ -1,0 +1,67 @@
+name: CI
+
+# Checks that run on every PR and push: the cluster manifests render and match
+# the Kubernetes schemas, no plaintext Secret is committed, and the IaC parses.
+on:
+  pull_request:
+  push:
+    branches: [main]
+    paths:
+      - "k8s/**"
+      - "infra/**"
+      - "scripts/**"
+      - ".github/workflows/ci.yml"
+
+permissions:
+  contents: read
+
+env:
+  KUBECONFORM_VERSION: v0.8.0
+  TOFU_VERSION: 1.13.11
+
+jobs:
+  manifests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: No plaintext secrets
+        run: bash scripts/check-secrets.sh
+
+      - name: Install kubeconform
+        run: |
+          set -euo pipefail
+          curl -fsSLo /tmp/kc.tgz "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz"
+          curl -fsSLo /tmp/kc.sums "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/CHECKSUMS"
+          (cd /tmp && grep ' kubeconform-linux-amd64.tar.gz$' kc.sums | sed 's/kubeconform-linux-amd64.tar.gz/kc.tgz/' | sha256sum -c -)
+          sudo tar -xzf /tmp/kc.tgz -C /usr/local/bin kubeconform
+
+      - name: Render and validate every kustomization
+        run: bash scripts/validate-k8s.sh
+
+  tofu:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infra/tofu/cloudflare
+    env:
+      # Validation only; the real passphrase is used by infra.yml.
+      TF_VAR_state_passphrase: ci-validate-only-not-a-secret-000000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: ${{ env.TOFU_VERSION }}
+      - run: tofu fmt -check -recursive
+      - run: tofu init -backend=false -input=false
+      - run: tofu validate
+
+  ansible:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infra/ansible
+    steps:
+      - uses: actions/checkout@v4
+      - run: pipx install --include-deps ansible
+      - run: ansible-playbook --syntax-check -i inventory.example.ini site.yml

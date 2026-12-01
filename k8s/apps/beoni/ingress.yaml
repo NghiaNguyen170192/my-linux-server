@@ -1,0 +1,15 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: beoni
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: beoni.${DOMAIN}
+      http:
+        paths:
+          - { path: /, pathType: Prefix, backend: { service: { name: beoni-frontend, port: { name: http } } } }
+    - host: beoni-api.${DOMAIN}
+      http:
+        paths:
+          - { path: /, pathType: Prefix, backend: { service: { name: beoni-backend, port: { name: http } } } }

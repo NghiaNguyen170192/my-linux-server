@@ -1,0 +1,135 @@
+# Installs Flux and the few secrets that cannot live in git because they are
+# what unlocks git: the SOPS age key, the tunnel token, and cluster variables.
+# Everything else (apps, their encrypted secrets) Flux pulls from the repo.
+- name: Kubeconfig for kubectl/flux commands
+  ansible.builtin.set_fact:
+    kube_env:
+      KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+      PATH: "/usr/local/bin:/usr/bin:/bin"
+
+- name: Installed flux version
+  ansible.builtin.command: flux version --client
+  register: flux_installed
+  changed_when: false
+  failed_when: false
+
+- name: Download flux {{ flux_version }}
+  ansible.builtin.get_url:
+    url: "https://github.com/fluxcd/flux2/releases/download/v{{ flux_version }}/flux_{{ flux_version }}_linux_{{ 'arm64' if ansible_facts['architecture'] == 'aarch64' else 'amd64' }}.tar.gz"
+    checksum: "sha256:https://github.com/fluxcd/flux2/releases/download/v{{ flux_version }}/flux_{{ flux_version }}_checksums.txt"
+    dest: /tmp/flux.tar.gz
+    mode: "0644"
+  when: flux_version not in (flux_installed.stdout | default(''))
+
+- name: Unpack flux
+  ansible.builtin.unarchive:
+    src: /tmp/flux.tar.gz
+    dest: /usr/local/bin
+    remote_src: true
+    include: [flux]
+    mode: "0755"
+  when: flux_version not in (flux_installed.stdout | default(''))
+
+- name: Install or upgrade Flux controllers
+  ansible.builtin.command: flux install --timeout=5m
+  environment: "{{ kube_env }}"
+  register: flux_install
+  changed_when: "'configured' in flux_install.stdout or 'created' in flux_install.stdout"
+
+- name: Require the age key
+  ansible.builtin.assert:
+    that: lookup('ansible.builtin.env', 'SOPS_AGE_KEY') | length > 0
+    fail_msg: "SOPS_AGE_KEY is empty. Add the age private key as a GitHub secret (README: Secrets)."
+    quiet: true
+
+- name: Secret sops-age (Flux decrypts *.enc.yaml with it)
+  ansible.builtin.shell: |
+    set -euo pipefail
+    kubectl -n flux-system create secret generic sops-age \
+      --from-file=age.agekey=/dev/stdin --dry-run=client -o yaml | kubectl apply -f -
+  args:
+    executable: /bin/bash
+    stdin: "{{ lookup('ansible.builtin.env', 'SOPS_AGE_KEY') }}"
+  environment: "{{ kube_env }}"
+  no_log: true
+  register: sops_secret
+  changed_when: "'configured' in sops_secret.stdout or 'created' in sops_secret.stdout"
+
+- name: Require the domain
+  ansible.builtin.assert:
+    that: cluster_domain is match('^[A-Za-z0-9.-]+$')
+    fail_msg: "DOMAIN is empty or not a hostname."
+    quiet: true
+
+- name: ConfigMap cluster-vars (${DOMAIN}, ${TZ} in manifests)
+  ansible.builtin.shell: |
+    set -euo pipefail
+    kubectl -n flux-system create configmap cluster-vars \
+      --from-literal=DOMAIN={{ cluster_domain | quote }} \
+      --from-literal=TZ={{ cluster_tz | quote }} \
+      --dry-run=client -o yaml | kubectl apply -f -
+  args:
+    executable: /bin/bash
+  environment: "{{ kube_env }}"
+  register: vars_cm
+  changed_when: "'configured' in vars_cm.stdout or 'created' in vars_cm.stdout"
+
+- name: Namespace cloudflared
+  ansible.builtin.shell: |
+    set -euo pipefail
+    kubectl create namespace cloudflared --dry-run=client -o yaml | kubectl apply -f -
+  args:
+    executable: /bin/bash
+  environment: "{{ kube_env }}"
+  changed_when: false
+
+- name: Secret cloudflared-token
+  ansible.builtin.shell: |
+    set -euo pipefail
+    kubectl -n cloudflared create secret generic cloudflared-token \
+      --from-file=token=/dev/stdin --dry-run=client -o yaml | kubectl apply -f -
+  args:
+    executable: /bin/bash
+    stdin: "{{ lookup('ansible.builtin.env', 'TUNNEL_TOKEN') }}"
+    stdin_add_newline: false
+  environment: "{{ kube_env }}"
+  no_log: true
+  when: lookup('ansible.builtin.env', 'TUNNEL_TOKEN') | length > 0
+  register: tunnel_secret
+  changed_when: "'configured' in tunnel_secret.stdout or 'created' in tunnel_secret.stdout"
+
+- name: Secret flux-git-auth (private repository only)
+  ansible.builtin.shell: |
+    set -euo pipefail
+    umask 077
+    key="$(mktemp)"; trap 'rm -f "$key"' EXIT
+    cat > "$key"
+    ssh-keyscan -t ed25519 github.com > /tmp/gh_known_hosts 2>/dev/null
+    kubectl -n flux-system create secret generic flux-git-auth \
+      --from-file=identity="$key" --from-file=known_hosts=/tmp/gh_known_hosts \
+      --dry-run=client -o yaml | kubectl apply -f -
+  args:
+    executable: /bin/bash
+    stdin: "{{ lookup('ansible.builtin.env', 'FLUX_GIT_DEPLOY_KEY') }}"
+  environment: "{{ kube_env }}"
+  no_log: true
+  when: lookup('ansible.builtin.env', 'FLUX_GIT_DEPLOY_KEY') | length > 0
+  changed_when: true
+
+- name: Copy the Flux sync manifest
+  ansible.builtin.copy:
+    src: "{{ flux_sync_manifest }}"
+    dest: /var/lib/rancher/flux-sync.yaml
+    mode: "0600"
+
+- name: Point Flux at this repository
+  ansible.builtin.command: kubectl apply -f /var/lib/rancher/flux-sync.yaml
+  environment: "{{ kube_env }}"
+  register: flux_sync
+  changed_when: "'configured' in flux_sync.stdout or 'created' in flux_sync.stdout"
+
+- name: Ask Flux to reconcile now
+  ansible.builtin.command: flux reconcile kustomization cluster --with-source --timeout=5m
+  environment: "{{ kube_env }}"
+  changed_when: false
+  failed_when: false

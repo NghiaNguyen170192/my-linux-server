@@ -1,0 +1,10 @@
+# Migrated from selfhost/notebooks/docker-compose.yml.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: notebooks
+resources:
+  - namespace.yaml
+  - secret.enc.yaml
+  - jupyter.yaml
+components:
+  - ../../components/app-namespace

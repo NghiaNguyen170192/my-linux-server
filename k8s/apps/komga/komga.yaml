@@ -1,0 +1,80 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: komga
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: komga-config
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: komga
+spec:
+  selector:
+    app: komga
+  ports:
+    - name: http
+      port: 25600
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: komga
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: komga
+  template:
+    metadata:
+      labels:
+        app: komga
+    spec:
+      containers:
+        - name: komga
+          image: gotson/komga:latest
+          env:
+            - { name: TZ, value: "${TZ}" }
+          ports:
+            - name: http
+              containerPort: 25600
+          volumeMounts:
+            - { name: config, mountPath: /config }
+            - { name: library, mountPath: /data, readOnly: true }
+          resources:
+            requests:
+              cpu: 25m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+      volumes:
+        - name: config
+          persistentVolumeClaim:
+            claimName: komga-config
+        # Library files stay where Compose kept them on the host.
+        - name: library
+          hostPath:
+            path: /var/lib/selfhost/komga/data
+            type: DirectoryOrCreate
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: komga
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: komga.${DOMAIN}
+      http:
+        paths:
+          - { path: /, pathType: Prefix, backend: { service: { name: komga, port: { name: http } } } }

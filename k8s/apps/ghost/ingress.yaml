@@ -1,0 +1,40 @@
+# Apex and www both reach Ghost; www is redirected to the apex by Traefik.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: www-to-apex
+spec:
+  redirectRegex:
+    regex: ^https?://www\.(.+)
+    replacement: https://$1
+    permanent: true
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ghost
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: ${DOMAIN}
+      http:
+        paths:
+          - { path: /, pathType: Prefix, backend: { service: { name: ghost, port: { name: http } } } }
+    - host: ghost.${DOMAIN}
+      http:
+        paths:
+          - { path: /, pathType: Prefix, backend: { service: { name: ghost, port: { name: http } } } }
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ghost-www
+  annotations:
+    traefik.ingress.kubernetes.io/router.middlewares: ghost-www-to-apex@kubernetescrd
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: www.${DOMAIN}
+      http:
+        paths:
+          - { path: /, pathType: Prefix, backend: { service: { name: ghost, port: { name: http } } } }

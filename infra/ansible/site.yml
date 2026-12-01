@@ -1,0 +1,19 @@
+# Converge the server: hardening, k3s, Flux. Safe to re-run.
+#   ansible-playbook site.yml                 # everything
+#   ansible-playbook site.yml --tags k3s      # one role
+#
+# Environment variables read (set by .github/workflows/infra.yml):
+#   DOMAIN              apex domain, becomes ${DOMAIN} in manifests
+#   SOPS_AGE_KEY        age private key Flux uses to decrypt *.enc.yaml
+#   TUNNEL_TOKEN        cloudflared token from `tofu output -raw tunnel_token` (optional)
+#   FLUX_GIT_DEPLOY_KEY read-only deploy key, only for a private repo (optional)
+- name: Self-host server
+  hosts: selfhost
+  become: true
+  roles:
+    - role: base
+      tags: [base]
+    - role: k3s
+      tags: [k3s]
+    - role: flux
+      tags: [flux]

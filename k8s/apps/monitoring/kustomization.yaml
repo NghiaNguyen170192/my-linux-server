@@ -1,0 +1,24 @@
+# Migrated from selfhost/management/docker-compose.yml: Prometheus, node
+# exporter, Grafana, Uptime Kuma. Portainer and the Docker socket proxy are not
+# carried over: they manage Docker, not Kubernetes. Use `kubectl`, k9s or
+# Headlamp from your PC over the SSH tunnel instead (README "kubectl access").
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: monitoring
+resources:
+  - namespace.yaml
+  - secret.enc.yaml
+  - prometheus.yaml
+  - node-exporter.yaml
+  - grafana.yaml
+  - uptime-kuma.yaml
+  - ingress.yaml
+components:
+  - ../../components/app-namespace
+configMapGenerator:
+  - name: prometheus-config
+    files:
+      - prometheus.yml
+  - name: grafana-datasources
+    files:
+      - grafana-datasources.yaml

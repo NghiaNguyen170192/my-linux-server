@@ -1,0 +1,8 @@
+# Optional. Migrated from selfhost/media/docker-compose.yml.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: komga
+resources:
+  - komga.yaml
+components:
+  - ../../components/app-namespace

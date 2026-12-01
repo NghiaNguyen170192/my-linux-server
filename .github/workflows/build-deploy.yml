@@ -1,0 +1,162 @@
+name: Build and deploy
+
+# Push to main that touches apps/<name>/  ->  build ghcr.io/<owner>/<name>:<sha>
+#   -> rewrite newTag in k8s/apps/<name>/kustomization.yaml and commit
+#   -> Flux on the server sees the commit (within a minute) and rolls the app.
+#
+# Nothing here reaches into the server: the cluster pulls from git (GitOps),
+# so no kubeconfig or SSH key is stored in GitHub for deploys.
+#
+# Images built in ANOTHER repository (beoni-oms, the Fundraising functions)
+# trigger the same tag bump with a repository_dispatch; see README.
+on:
+  push:
+    branches: [main]
+    paths: ["apps/**"]
+  pull_request:
+    paths: ["apps/**"]
+  workflow_dispatch:
+    inputs:
+      app:
+        description: Folder under apps/ to rebuild (empty = all)
+        required: false
+        default: ""
+  repository_dispatch:
+    types: [image-published]
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    if: github.event_name != 'repository_dispatch'
+    runs-on: ubuntu-latest
+    outputs:
+      apps: ${{ steps.find.outputs.apps }}
+      tag: ${{ steps.find.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: find
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          INPUT_APP: ${{ inputs.app }}
+        run: |
+          set -euo pipefail
+          all() { find apps -mindepth 2 -maxdepth 2 -name Dockerfile -printf '%h\n' | xargs -r -n1 basename | sort -u; }
+          case "${EVENT}" in
+            workflow_dispatch)
+              if [[ -n "${INPUT_APP}" ]]; then
+                [[ "${INPUT_APP}" =~ ^[a-z0-9][a-z0-9-]*$ && -f "apps/${INPUT_APP}/Dockerfile" ]] || { echo "No apps/${INPUT_APP}/Dockerfile"; exit 1; }
+                list="${INPUT_APP}"
+              else
+                list="$(all)"
+              fi ;;
+            pull_request)
+              list="$(git diff --name-only "${BASE_SHA}" HEAD -- apps | cut -d/ -f2 | sort -u)" ;;
+            *)
+              if [[ "${BEFORE}" =~ ^0+$ ]] || ! git cat-file -e "${BEFORE}" 2>/dev/null; then
+                list="$(all)"
+              else
+                list="$(git diff --name-only "${BEFORE}" HEAD -- apps | cut -d/ -f2 | sort -u)"
+              fi ;;
+          esac
+          # Keep only folders that still have a Dockerfile (a deleted app has none).
+          apps="$(for a in ${list}; do [[ -f "apps/${a}/Dockerfile" ]] && echo "${a}"; done | jq -R . | jq -sc .)"
+          echo "apps=${apps}" >> "$GITHUB_OUTPUT"
+          echo "tag=sha-${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+          echo "Apps to build: ${apps}"
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.apps != '[]'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        app: ${{ fromJson(needs.plan.outputs.apps) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Image name
+        id: img
+        run: echo "name=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/${{ matrix.app }}" >> "$GITHUB_OUTPUT"
+      - uses: docker/login-action@v3
+        if: github.event_name != 'pull_request'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: apps/${{ matrix.app }}
+          push: ${{ github.event_name != 'pull_request' }}
+          build-args: |
+            APP_VERSION=${{ needs.plan.outputs.tag }}
+          tags: |
+            ${{ steps.img.outputs.name }}:${{ needs.plan.outputs.tag }}
+            ${{ steps.img.outputs.name }}:latest
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=${{ matrix.app }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.app }}
+
+  deploy:
+    needs: [plan, build]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.plan.outputs.apps != '[]'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: deploy-bump
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Point the manifests at the new images
+        env:
+          APPS: ${{ needs.plan.outputs.apps }}
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: |
+          set -euo pipefail
+          for app in $(echo "${APPS}" | jq -r '.[]'); do
+            bash scripts/bump-image.sh "${app}" "${app}" "${TAG}"
+          done
+      - name: Commit and push
+        env:
+          MSG: "deploy: ${{ join(fromJson(needs.plan.outputs.apps), ', ') }} @ ${{ needs.plan.outputs.tag }}"
+        run: bash scripts/commit-and-push.sh "${MSG}"
+
+  # Another repository built and pushed an image; move the tag here.
+  #   payload: {"app": "beoni", "image": "beoni-oms-backend", "tag": "sha-abc123"}
+  #   app   = folder under k8s/apps/, image = name in its kustomization `images:`
+  external:
+    if: github.event_name == 'repository_dispatch'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: deploy-bump
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Point the manifest at the new image
+        env:
+          APP: ${{ github.event.client_payload.app }}
+          IMAGE: ${{ github.event.client_payload.image }}
+          TAG: ${{ github.event.client_payload.tag }}
+        run: bash scripts/bump-image.sh "${APP}" "${IMAGE:-$APP}" "${TAG}"
+      - name: Commit and push
+        env:
+          MSG: "deploy: ${{ github.event.client_payload.app }} @ ${{ github.event.client_payload.tag }} (dispatched)"
+        run: bash scripts/commit-and-push.sh "${MSG}"

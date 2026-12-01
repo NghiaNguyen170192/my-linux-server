@@ -1,0 +1,16 @@
+global:
+  scrape_interval: 30s
+  evaluation_interval: 30s
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+  - job_name: node
+    static_configs:
+      - targets: ["node-exporter.monitoring.svc.cluster.local:9100"]
+  - job_name: cloudflared
+    dns_sd_configs:
+      - names: ["cloudflared-metrics.cloudflared.svc.cluster.local"]
+        type: A
+        port: 2000

@@ -1,0 +1,95 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: keycloak
+spec:
+  selector:
+    app: keycloak
+  ports:
+    - name: http
+      port: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: keycloak
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: keycloak
+  template:
+    metadata:
+      labels:
+        app: keycloak
+    spec:
+      initContainers:
+        - name: db-init
+          image: postgres:16-alpine
+          envFrom:
+            - secretRef:
+                name: keycloak
+          env:
+            - { name: PGHOST, value: postgres.data.svc.cluster.local }
+            - { name: KC_DB_NAME, value: keycloak }
+          command: ["sh", "-ec"]
+          args:
+            - |
+              until pg_isready -q; do sleep 2; done
+              psql -d postgres -v ON_ERROR_STOP=1 \
+                -v kc_user="$KC_DB_USERNAME" \
+                -v kc_pass="$KC_DB_PASSWORD" \
+                -v kc_db="$KC_DB_NAME" <<'SQL'
+              SELECT format('CREATE ROLE %I LOGIN PASSWORD %L', :'kc_user', :'kc_pass')
+              WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'kc_user') \gexec
+              SELECT format('ALTER ROLE %I WITH LOGIN PASSWORD %L', :'kc_user', :'kc_pass')
+              WHERE EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'kc_user') \gexec
+              SELECT format('CREATE DATABASE %I OWNER %I', :'kc_db', :'kc_user')
+              WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = :'kc_db') \gexec
+              SQL
+      containers:
+        - name: keycloak
+          image: quay.io/keycloak/keycloak:26.1
+          args: ["start", "--http-enabled=true", "--proxy-headers=xforwarded"]
+          env:
+            - { name: KC_DB, value: postgres }
+            - { name: KC_DB_URL, value: "jdbc:postgresql://postgres.data.svc.cluster.local:5432/keycloak" }
+            - name: KC_DB_USERNAME
+              valueFrom: { secretKeyRef: { name: keycloak, key: KC_DB_USERNAME } }
+            - name: KC_DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: keycloak, key: KC_DB_PASSWORD } }
+            - name: KC_BOOTSTRAP_ADMIN_USERNAME
+              valueFrom: { secretKeyRef: { name: keycloak, key: KC_BOOTSTRAP_ADMIN_USERNAME } }
+            - name: KC_BOOTSTRAP_ADMIN_PASSWORD
+              valueFrom: { secretKeyRef: { name: keycloak, key: KC_BOOTSTRAP_ADMIN_PASSWORD } }
+            - { name: KC_HOSTNAME, value: "https://keycloak.${DOMAIN}" }
+            - { name: KC_HEALTH_ENABLED, value: "true" }
+          ports:
+            - name: http
+              containerPort: 8080
+            - name: management
+              containerPort: 9000
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: management
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 100m
+              memory: 512Mi
+            limits:
+              memory: 1Gi
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: keycloak
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: keycloak.${DOMAIN}
+      http:
+        paths:
+          - { path: /, pathType: Prefix, backend: { service: { name: keycloak, port: { name: http } } } }
