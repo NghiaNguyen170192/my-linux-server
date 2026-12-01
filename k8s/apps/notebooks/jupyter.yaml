@@ -55,6 +55,9 @@ spec:
       labels:
         app: jupyter
     spec:
+      # A Service named "jupyter" would inject JUPYTER_PORT=tcp://..., which
+      # Jupyter reads as its own port setting and crashes on.
+      enableServiceLinks: false
       securityContext:
         fsGroup: 100
       containers:
