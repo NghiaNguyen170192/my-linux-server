@@ -11,6 +11,9 @@
     state: present
     update_cache: true
     cache_valid_time: 3600
+    # unattended-upgrades often holds the dpkg lock for a few minutes after boot
+    # or a new security release; wait for it instead of failing the run.
+    lock_timeout: 900
 
 - name: Kernel hardening (same file as the Compose setup)
   ansible.builtin.copy:
