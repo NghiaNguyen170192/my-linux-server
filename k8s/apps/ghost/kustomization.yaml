@@ -1,4 +1,7 @@
-# Migrated from selfhost/ghost/docker-compose.yml. Served on the apex domain.
+# Migrated from selfhost/ghost/docker-compose.yml. RETIRED on 2026-12-02: the apex
+# domain now serves the static blog (k8s/apps/blog). Ghost and its MySQL are scaled
+# to 0 and its ingress removed; the volumes, secret and namespace are kept, so
+# setting replicas back to 1 and re-adding ingress.yaml brings it back.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: ghost
@@ -7,7 +10,7 @@ resources:
   - secret.enc.yaml
   - mysql.yaml
   - ghost.yaml
-  - ingress.yaml
+  # - ingress.yaml   # apex/www/ghost hosts moved to k8s/apps/blog
   - rbac-backup.yaml
 components:
   - ../../components/app-namespace

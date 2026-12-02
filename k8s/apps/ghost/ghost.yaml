@@ -24,7 +24,7 @@ kind: Deployment
 metadata:
   name: ghost
 spec:
-  replicas: 1
+  replicas: 0   # retired; see kustomization.yaml
   strategy:
     type: Recreate
   selector:

@@ -1,0 +1,23 @@
+# The blog on the apex domain: a static Astro site served by unprivileged nginx.
+# Source and image build: github.com/NghiaNguyen170192/astro-blog (v2 folder,
+# workflow publish-v2.yml), which dispatches the new tag here. Replaced Ghost.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: blog
+resources:
+  - namespace.yaml
+  - deployment.yaml
+  - service.yaml
+  - ingress.yaml
+components:
+  - ../../components/app-namespace
+labels:
+  - pairs:
+      app.kubernetes.io/name: blog
+    includeSelectors: false
+# CI rewrites newTag on every publish from the astro-blog repo (repository_dispatch).
+# Do not hand-edit unless rolling back.
+images:
+  - name: blog
+    newName: ghcr.io/nghianguyen170192/blog
+    newTag: sha-5d1ad7be87ce

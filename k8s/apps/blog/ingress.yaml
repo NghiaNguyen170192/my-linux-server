@@ -1,0 +1,41 @@
+# Public URL: https://${DOMAIN} (the apex). The static Astro blog replaced Ghost here.
+# www.<domain> and ghost.<domain> (Ghost's old extra host) redirect to the apex.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: to-apex
+spec:
+  redirectRegex:
+    regex: ^https?://(?:www|ghost)\.([^/]+)(.*)
+    replacement: https://$1$2
+    permanent: true
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: blog
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: ${DOMAIN}
+      http:
+        paths:
+          - { path: /, pathType: Prefix, backend: { service: { name: blog, port: { name: http } } } }
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: blog-redirects
+  annotations:
+    traefik.ingress.kubernetes.io/router.middlewares: blog-to-apex@kubernetescrd
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: www.${DOMAIN}
+      http:
+        paths:
+          - { path: /, pathType: Prefix, backend: { service: { name: blog, port: { name: http } } } }
+    - host: ghost.${DOMAIN}
+      http:
+        paths:
+          - { path: /, pathType: Prefix, backend: { service: { name: blog, port: { name: http } } } }

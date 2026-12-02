@@ -1,7 +1,7 @@
 #!/bin/bash
 # Nightly backup into RustFS (bucket "backups"):
 #   daily/<date>/postgres.sql.gz      pg_dumpall of the shared Postgres (data ns)
-#   daily/<date>/ghost-mysql.sql.gz   mysqldump of Ghost's MySQL
+#   daily/<date>/ghost-mysql.sql.gz   mysqldump of Ghost's MySQL, while Ghost runs
 #   daily/<date>/volumes/<ns>_<pvc>.tar.gz   every other app volume
 # Sundays also copy to weekly/<date>/. Keeps KEEP_DAILY dailies, KEEP_WEEKLY weeklies.
 # (No curly-brace variables here: Flux substitutes those in manifests.)
@@ -17,9 +17,18 @@ s3 s3api head-bucket --bucket "$BUCKET" 2>/dev/null || s3 s3 mb "s3://$BUCKET"
 
 echo "postgres"
 kubectl -n data exec postgres-0 -c postgres -- sh -c 'pg_dumpall -U "$POSTGRES_USER"' | gzip > $work/postgres.sql.gz
-echo "ghost mysql"
-kubectl -n ghost exec ghost-db-0 -- sh -c 'mysqldump -uroot -p"$MYSQL_ROOT_PASSWORD" --all-databases --single-transaction --routines --events 2>/dev/null' | gzip > $work/ghost-mysql.sql.gz
-for f in postgres.sql.gz ghost-mysql.sql.gz; do
+dumps="postgres.sql.gz"
+# Ghost is retired (scaled to 0). Dump its MySQL only while it runs; otherwise
+# its data volume is archived with the other volumes below (MySQL is stopped,
+# so the files are consistent), and older dumps can rotate out safely.
+skip_ghost_volume=no
+if kubectl -n ghost get pod ghost-db-0 >/dev/null 2>&1; then
+  echo "ghost mysql"
+  kubectl -n ghost exec ghost-db-0 -- sh -c 'mysqldump -uroot -p"$MYSQL_ROOT_PASSWORD" --all-databases --single-transaction --routines --events 2>/dev/null' | gzip > $work/ghost-mysql.sql.gz
+  dumps="$dumps ghost-mysql.sql.gz"
+  skip_ghost_volume=yes
+fi
+for f in $dumps; do
   [ "$(stat -c %s $work/$f)" -gt 1024 ] || { echo "$f is suspiciously small"; exit 1; }
   s3 s3 cp --only-show-errors $work/$f "$dest/$f"
   rm -f $work/$f
@@ -31,7 +40,8 @@ done
 for dir in /volumes/pvc-*; do
   name=$(basename "$dir"); name=$(echo "$name" | cut -d_ -f2-)
   case "$name" in
-    data_data-postgres-0|ghost_data-ghost-db-0|monitoring_data-prometheus-0|storage_*) continue ;;
+    data_data-postgres-0|monitoring_data-prometheus-0|storage_*) continue ;;
+    ghost_data-ghost-db-0) [ "$skip_ghost_volume" = yes ] && continue ;;
   esac
   echo "volume $name"
   tar -C "$dir" -czf $work/v.tar.gz .

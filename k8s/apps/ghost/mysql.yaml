@@ -15,7 +15,7 @@ metadata:
   name: ghost-db
 spec:
   serviceName: ghost-db
-  replicas: 1
+  replicas: 0   # retired; see kustomization.yaml
   selector:
     matchLabels:
       app: ghost-db
