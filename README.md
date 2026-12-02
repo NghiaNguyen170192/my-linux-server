@@ -214,7 +214,9 @@ Changes from Compose:
 
 ### Cutover
 
-Done on 2026-12-01. `cutover = true`: the apex and `*` point at the tunnel, every Compose container is stopped, UFW no longer allows 80/443 (`legacy_web_open: false`), and `deploy.yml` runs only by hand. Running on k3s: ghost, n8n, notebooks, monitoring (Grafana, Prometheus, Uptime Kuma), homarr, data (Postgres, Redis, pgAdmin, RedisInsight), beoni, hello-func. Keycloak, Airflow and Komga were not running under Compose and stay disabled until you want them.
+Done on 2026-12-01. `cutover = true`: the apex and `*` point at the tunnel, every Compose container is stopped, UFW no longer allows 80/443 (`legacy_web_open: false`), and `deploy.yml` runs only by hand. Running on k3s: ghost (retired on 2026-12-02, see below), n8n, notebooks, monitoring (Grafana, Prometheus, Uptime Kuma), homarr, data (Postgres, Redis, pgAdmin, RedisInsight), beoni, hello-func. Keycloak, Airflow and Komga were not running under Compose and stay disabled until you want them.
+
+On 2026-12-02 the apex moved from Ghost to a static Astro blog (`k8s/apps/blog`), built in the [astro-blog](https://github.com/NghiaNguyen170192/astro-blog) repository (`v2/`) and deployed here by `repository_dispatch`. `www` and `ghost` redirect to the apex. Ghost and its MySQL are scaled to 0 with their ingress removed; the namespace, secret and volumes are kept. To bring Ghost back, set `replicas: 1` in `k8s/apps/ghost/ghost.yaml` and `mysql.yaml` and re-enable `ingress.yaml` there (and remove the blog's apex ingress).
 
 Rollback for one app: `flux suspend kustomization <app>`, scale it to 0, `docker start <containers>`, then `docker start nginx` and open 80/443 again (Infra with **legacy_web_open**), and put the old A records back. The Docker volumes and the SQL dumps in the server's home directory are untouched.
 
@@ -228,7 +230,7 @@ Still to do when you are happy with k3s:
 ### Object storage, backups and PrivateBin
 
 - **RustFS** (`k8s/apps/storage`): S3-compatible storage. Console at `https://rustfs.<domain>`, S3 API at `https://s3.<domain>` (in-cluster `http://rustfs.storage.svc.cluster.local:9000`). Root keys are in `k8s/apps/storage/secret.enc.yaml`. Read them with `kubectl -n storage get secret rustfs -o jsonpath='{.data.RUSTFS_ACCESS_KEY}'` (base64; same for `RUSTFS_SECRET_KEY`). A namespace labelled `selfhost/s3-access: "true"` may use the S3 API.
-- **Backups** (`k8s/apps/backup`): a CronJob at 03:00 (cluster `TZ`) writes to bucket `backups`: `daily/<date>/postgres.sql.gz` (pg_dumpall), `ghost-mysql.sql.gz`, and `volumes/<ns>_<pvc>.tar.gz` for every other volume (Prometheus and RustFS itself are skipped). Sundays also go to `weekly/`. Keeps 7 daily and 4 weekly. They live on the same server, so mirror the bucket elsewhere (e.g. `rclone sync`) if you need protection from losing the VPS.
+- **Backups** (`k8s/apps/backup`): a CronJob at 03:00 (cluster `TZ`) writes to bucket `backups`: `daily/<date>/postgres.sql.gz` (pg_dumpall), `ghost-mysql.sql.gz` while Ghost runs (while it is scaled to 0, its stopped data volume is archived instead), and `volumes/<ns>_<pvc>.tar.gz` for every other volume (Prometheus and RustFS itself are skipped). Sundays also go to `weekly/`. Keeps 7 daily and 4 weekly. They live on the same server, so mirror the bucket elsewhere (e.g. `rclone sync`) if you need protection from losing the VPS.
   - Run one now: `kubectl -n backup create job --from=cronjob/backup backup-manual`, then `kubectl -n backup logs -f job/backup-manual`.
   - Restore Postgres: download `postgres.sql.gz` from the console, then `gunzip -c postgres.sql.gz | kubectl -n data exec -i postgres-0 -c postgres -- psql -U <user> -d postgres`.
   - Restore Ghost's MySQL: `gunzip -c ghost-mysql.sql.gz | kubectl -n ghost exec -i ghost-db-0 -- sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD"'`.
@@ -290,7 +292,7 @@ flowchart LR
 
 | URL | Service |
 | --- | --- |
-| https://YOUR_DOMAIN | Ghost |
+| https://YOUR_DOMAIN | The blog (static Astro site; Ghost until 2026-12-02) |
 | https://airflow.YOUR_DOMAIN | Airflow |
 | https://minio.YOUR_DOMAIN | MinIO console |
 | https://s3.YOUR_DOMAIN | MinIO S3 API |
@@ -304,7 +306,7 @@ flowchart LR
 | https://komga.YOUR_DOMAIN | Komga books and comics, optional |
 | https://adguard.YOUR_DOMAIN | AdGuard Home, optional |
 | https://flower.YOUR_DOMAIN | Celery Flower, optional |
-| https://ghost.YOUR_DOMAIN | Redirects to the Ghost site on YOUR_DOMAIN |
+| https://ghost.YOUR_DOMAIN | Redirects to the blog on YOUR_DOMAIN |
 | https://notebooks.YOUR_DOMAIN | JupyterLab, conda, and a Python kernel |
 | https://n8n.YOUR_DOMAIN | n8n playground |
 | https://beoni.YOUR_DOMAIN | Beoni OMS |
