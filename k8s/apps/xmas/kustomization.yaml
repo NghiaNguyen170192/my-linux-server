@@ -18,4 +18,4 @@ labels:
 images:
   - name: xmas
     newName: ghcr.io/nghianguyen170192/xmas
-    newTag: sha-4ed7e3edd69a
+    newTag: sha-ae7284e6adee
