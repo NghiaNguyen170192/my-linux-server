@@ -7,8 +7,8 @@ resources:
   - service.yaml
   - ingress.yaml
   - rbac.yaml
-  - secret.enc.yaml   # DataverseConnectionString
-  - keys.enc.yaml     # function keys (host.master, host.function.default)
+  - secret.enc.yaml # DataverseConnectionString
+  - keys.enc.yaml # function keys (host.master, host.function.default)
 components:
   - ../../components/app-namespace
 labels:
@@ -20,4 +20,4 @@ labels:
 images:
   - name: merchant-suite
     newName: ghcr.io/nghianguyen170192/merchant-suite
-    newTag: latest
+    newTag: sha-4e93355c9c82
