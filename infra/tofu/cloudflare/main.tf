@@ -92,3 +92,13 @@ resource "cloudflare_zero_trust_access_application" "admin" {
     precedence = 1
   }]
 }
+
+# Cloudflare Web Analytics (privacy-friendly, no cookies). With auto_install on a
+# proxied zone, Cloudflare injects its beacon into HTML responses itself, so the
+# apps need no script tag or token. Covers every proxied host; the dashboard
+# (Analytics & Logs -> Web Analytics) can filter by host.
+resource "cloudflare_web_analytics_site" "zone" {
+  account_id   = var.account_id
+  zone_tag     = var.zone_id
+  auto_install = true
+}
