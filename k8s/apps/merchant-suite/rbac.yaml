@@ -1,0 +1,33 @@
+# Function keys outside Azure: the Functions host keeps them in the Secret merchant-suite-keys
+# (AzureWebJobsSecretStorageType=kubernetes), so they survive pod restarts and match the keys stored in the
+# Dataverse configuration. keys.enc.yaml pre-fills host.master and host.function.default; this role lets the
+# host read that one Secret and add keys it generates.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: merchant-suite
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: merchant-suite-keys
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: ["merchant-suite-keys"]
+    verbs: ["get", "update", "patch"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: merchant-suite-keys
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: merchant-suite-keys
+subjects:
+  - kind: ServiceAccount
+    name: merchant-suite

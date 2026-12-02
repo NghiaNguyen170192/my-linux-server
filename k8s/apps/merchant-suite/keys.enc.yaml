@@ -1,0 +1,23 @@
+apiVersion: v1
+kind: Secret
+metadata:
+    name: merchant-suite-keys
+type: Opaque
+stringData:
+    host.master: ENC[AES256_GCM,data:WjbkLhXt0IyQWhkxXEtE1NqakJsU0OxFZTbw0u82UOFtGIuP0gUPa5sWGuM16TwohSTzPFjw,iv:IvAJweYUs9Wu4TjXOONOPwMsUCeUMP0lOwCfo9A4tH0=,tag:XKDDXyYlSmUiXUAyCvCoAg==,type:str]
+    host.function.default: ENC[AES256_GCM,data:TA6bKNMapUF6vh2/KrXF6mmmi2AglkchMRMKH4rCb9K2dq9jNSMlTTwu0ZcNoDgyd6oDsPya,iv:3VymypMlAjuSUMdGFW25sv3Cgkx3bUXCkB7MfHgZtXE=,tag:zNqiDfIzWmnJHi0Jhut84g==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBmOFB4NFVMNDczWmlkUUpK
+            M3hDWWZDQjRJQ21Xb21yWHJ2bUh0VVdZOVhvCkZqRWk1SnBHdm5HY0ZqdDRPc1ha
+            RHFIazBGaXh4OHFiZU1tNEZXVVRLY0UKLS0tIC90UGJ5VDlXZVNiQno0RHpYUUlP
+            QlZMOE03UnYyVGF4aGt0KzYxWWZBMHMK4DeNublgIzFavfk0LXtMPNYDTHk3atR7
+            uM3UA3jsZtDMUlGuq9VVwJImNVpGpHmA+2OekMuQRULzBHFblb8OQQ==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1glxc49csjafpht858x9g5js45nk6v257kerzlvav0znkj0djjy5q2s5vgu
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-02T03:27:54Z"
+    mac: ENC[AES256_GCM,data:sszkFKsVwoX2XzKbYdTi9MABj3Jt08OjJ+ib0Guv6LsmVIIiu0LY42Ex1WmEbJ/uNpsJgdZF+8hHo61fmsk7naHv4DVcq+QGOEwmSu+bP/B2Sw5FIqNg1lyNM+XJdGpv+DtuJuTeoUThhXwUyeaztF0/NJFRaoyMA1Dd9i/3bv8=,iv:PVDMN0+efsyPsORDoBIfapkimuMvo8TSHm2ZDl8D6MA=,tag:qJyqD7+L0l/IH721uO3cvw==,type:str]
+    version: 3.13.3

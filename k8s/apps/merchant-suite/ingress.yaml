@@ -1,0 +1,23 @@
+# Public URL: https://merchant-suite.${DOMAIN}
+# Cloudflare terminates TLS and the tunnel sends every *.<domain> request to
+# Traefik, so a new host needs no DNS record or certificate. Hosts must be one
+# label deep (foo.<domain>, not a.foo.<domain>) for Cloudflare's free cert.
+# Admin-only hosts: add the label to access_protected_hosts in
+# infra/tofu/cloudflare/selfhost.auto.tfvars to put Cloudflare Access in front.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: merchant-suite
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: merchant-suite.${DOMAIN}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: merchant-suite
+                port:
+                  name: http
