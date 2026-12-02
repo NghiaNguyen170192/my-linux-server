@@ -1,13 +1,26 @@
 # Public URL: https://merchant-suite.${DOMAIN}
-# Cloudflare terminates TLS and the tunnel sends every *.<domain> request to
-# Traefik, so a new host needs no DNS record or certificate. Hosts must be one
-# label deep (foo.<domain>, not a.foo.<domain>) for Cloudflare's free cert.
-# Admin-only hosts: add the label to access_protected_hosts in
-# infra/tofu/cloudflare/selfhost.auto.tfvars to put Cloudflare Access in front.
+# Callers: the Dataverse plugins (server side) and the CRM pages (add / update card, transaction Retry),
+# which call it from the browser. Azure answered CORS for those pages before; here Traefik does.
+# Every function except /api/health needs the function key (?code=), see rbac.yaml.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: cors
+spec:
+  headers:
+    accessControlAllowOriginList:
+      - https://nqtn-dev.crm7.dynamics.com
+    accessControlAllowMethods: ["GET", "POST", "OPTIONS"]
+    accessControlAllowHeaders: ["Content-Type", "Accept", "OData-Version", "OData-MaxVersion"]
+    accessControlMaxAge: 600
+    addVaryHeader: true
+---
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: merchant-suite
+  annotations:
+    traefik.ingress.kubernetes.io/router.middlewares: merchant-suite-cors@kubernetescrd
 spec:
   ingressClassName: traefik
   rules:
