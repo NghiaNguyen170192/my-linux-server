@@ -20,4 +20,4 @@ labels:
 images:
   - name: blog
     newName: ghcr.io/nghianguyen170192/blog
-    newTag: sha-99367c242421
+    newTag: sha-927ff5c637b5
